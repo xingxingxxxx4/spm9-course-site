@@ -7,7 +7,7 @@ import { seed } from '../src/init.js';
 
 test('作业附件、批改统计和课程互动权限', async (t) => {
   const db = new DatabaseSync(':memory:');
-  await seed(db, { username: 'teacher', password: 'CourseTeacher2026!', invite: 'PROCESS-2026' });
+  await seed(db, { username: 'teacher', password: '12345678', invite: 'PROCESS-2026' });
   const server = createApp(db).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => {
@@ -27,7 +27,7 @@ test('作业附件、批改统计和课程互动权限', async (t) => {
   const login = async (username, name) => {
     const response = await hit(name ? '/register' : '/login', {
       method: 'POST', status: name ? 201 : 200, raw: true,
-      body: { username, name, password: 'CourseTeacher2026!' },
+      body: { username, name, password: '12345678' },
     });
     return response.headers.get('set-cookie').split(';')[0];
   };

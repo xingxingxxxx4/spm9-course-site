@@ -27,7 +27,7 @@ test('固定试卷的混合评分、重复交卷、统计和错题复习', async
     if (path === '/login' || path === '/register') return response.headers.get('set-cookie').split(';')[0];
     return code === 204 ? null : response.json();
   }
-  const teacher = await request('/login', 200, { method: 'POST', body: { username: 'teacher', password: 'CourseTeacher2026!' } });
+  const teacher = await request('/login', 200, { method: 'POST', body: { username: 'teacher', password: '12345678' } });
   const first = await request('/register', 201, { method: 'POST', body: { username: 'first', name: '甲', password: 'Password2026' } });
   const second = await request('/register', 201, { method: 'POST', body: { username: 'second', name: '乙', password: 'Password2026' } });
   const learning = '/courses/1/learning';

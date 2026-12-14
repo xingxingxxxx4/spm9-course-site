@@ -51,7 +51,7 @@ test('课程权限、上传、幂等、私人进度与备份恢复', async (t) =
   });
 
   await call('/health', 200);
-  const login = { username: 'teacher', password: 'CourseTeacher2026!' };
+  const login = { username: 'teacher', password: '12345678' };
   await call('/login', 401, { method: 'POST', body: { ...login, password: 'invalid-password' } });
   await call('/login', 403, { method: 'POST', body: login, headers: { Origin: 'https://another.example' } });
   const teacher = cookieOf(await call('/login', 200, { method: 'POST', body: login }));
@@ -209,7 +209,7 @@ test('正式环境签发站点限定的 HTTPS 会话 Cookie', async () => {
   try {
     const response = await call('/login', 200, { method: 'POST',
       headers: { Origin: origin, 'X-Forwarded-Proto': 'https' },
-      body: { username: 'teacher', password: 'CourseTeacher2026!' },
+      body: { username: 'teacher', password: '12345678' },
     });
     const cookie = response.headers.get('set-cookie');
     assert.match(cookie, /^__Host-course_session=[a-f0-9]{64};/);

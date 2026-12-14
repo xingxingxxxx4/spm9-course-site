@@ -110,7 +110,7 @@ def exercise(browser, url, mobile):
     assert_fits(page)
     if not mobile:
         page.screenshot(path=ARTIFACTS / "desktop-login.png", full_page=True)
-    sign_in(page, "teacher", "CourseTeacher2026!")
+    sign_in(page, "teacher", "12345678")
     expect(page.get_by_role("heading", name="章节管理")).to_be_visible()
     assert_fits(page)
     page.get_by_role("button", name="新建章节").click()
@@ -202,7 +202,7 @@ def main():
         api_url = f"http://127.0.0.1:{api_port}"
         second_url = f"http://127.0.0.1:{second_port}"
         environment = dict(os.environ, NODE_ENV="test", COURSE_ORIGIN=url,
-                           COURSE_TEACHER="teacher", COURSE_TEACHER_PASSWORD="CourseTeacher2026!",
+                           COURSE_TEACHER="teacher", COURSE_TEACHER_PASSWORD="12345678",
                            COURSE_INVITE="PROCESS-2026", COURSE_HOST="127.0.0.1")
         processes = []
 

@@ -28,7 +28,7 @@ def exercise_learning(page, username, suffix, sample, artifacts, sign_in, assert
     topic = f"讨论项目验收 {suffix}"
 
     logout()
-    sign_in(page, "teacher", "CourseTeacher2026!")
+    sign_in(page, "teacher", "12345678")
     go("作业")
     main.locator("summary").filter(has_text="发布作业").click()
     page.get_by_label("作业标题").fill(assignment)
@@ -207,7 +207,7 @@ def exercise_learning(page, username, suffix, sample, artifacts, sign_in, assert
     expect(main.get_by_role("heading", name=topic)).to_be_visible()
 
     logout()
-    sign_in(page, "teacher", "CourseTeacher2026!")
+    sign_in(page, "teacher", "12345678")
     go("课程讨论")
     thread = main.locator("article").filter(has_text=topic)
     thread.get_by_role("button", name="点赞", exact=False).click()

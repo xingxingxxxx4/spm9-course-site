@@ -1,6 +1,6 @@
 import { createApp } from './app.js';
 import { runExamClock } from './learning/exam-clock.js';
-import { digest, matchesPassword } from './security.js';
+import { digest, LOCAL_DEMO_PASSWORD, matchesPassword } from './security.js';
 import { migrate, openDatabase } from './db.js';
 
 const production = process.env.NODE_ENV === 'production';
@@ -13,7 +13,9 @@ migrate(db);
 if (production) {
   const teachers = db.prepare(`SELECT u.password_hash,c.invite_hash FROM courses c JOIN users u ON u.id=c.teacher_id`).all();
   for (const teacher of teachers) {
-    if (teacher.invite_hash === digest('PROCESS-2026') || await matchesPassword('CourseTeacher2026!', teacher.password_hash)) {
+    if (teacher.invite_hash === digest('PROCESS-2026') ||
+        await matchesPassword(LOCAL_DEMO_PASSWORD, teacher.password_hash) ||
+        await matchesPassword('CourseTeacher2026!', teacher.password_hash)) {
       db.close();
       throw new Error('正式环境禁止使用演示凭据，请独立初始化课程。');
     }

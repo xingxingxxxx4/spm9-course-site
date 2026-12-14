@@ -2,6 +2,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const derive = promisify(scrypt);
+export const LOCAL_DEMO_PASSWORD = '12345678';
 export const digest = (value) => createHash('sha256').update(value).digest('hex');
 export const passwordValid = (value) => typeof value === 'string' && value.length >= 8 && value.length <= 128;
 export const usernameValid = (value) => typeof value === 'string' && /^[a-z0-9_]{3,32}$/.test(value);

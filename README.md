@@ -6,6 +6,8 @@ SPM-9 课程网站提供中文教师端与学生端。演示环境下学生注�
 
 ## 本地启动
 
+Windows 可双击项目根目录的 [start-demo.cmd](start-demo.cmd)。启动后会用默认浏览器打开演示站，数据保存在 backend/data/local-demo.sqlite。关闭启动窗口即停止网站。
+
 在 `course-site` 目录运行。推荐 Node.js 24 LTS（最低 24.12）及随附的 npm。Windows PowerShell 如限制脚本执行，可将下文的 `npm` 写为 `npm.cmd`。
 
 ```powershell
@@ -17,7 +19,7 @@ npm --prefix backend run local
 
 打开 [本地课程首页](http://127.0.0.1:5173)。首次启动会在 `backend/data/course.sqlite` 建立课程、教师账号、三个示例章节及两页 PDF 讲义。已有数据库时会自动迁移并保留既有记录。建议在升级前使用下文的备份命令留存一份副本。
 
-本地演示默认教师账号为 `teacher`，密码为 `CourseTeacher2026!`，仅在新建数据库时写入。可以将 `backend/.env.example` 复制为 `backend/.env`，配置新库的教师账号与密码。要用独立资料演示，在启动前将 `COURSE_DB` 指向一个新的数据库文件。端口冲突时可设置 `COURSE_LOCAL_PORT`。
+本地演示默认教师账号为 `teacher`，密码为 `12345678`，仅在新建数据库时写入。正式环境初始化需要独立的强密码。可以将 `backend/.env.example` 复制为 `backend/.env`，配置新库的教师账号与密码。要用独立资料演示，在启动前将 `COURSE_DB` 指向一个新的数据库文件。端口冲突时可设置 `COURSE_LOCAL_PORT`。
 
 ### 开发模式
 

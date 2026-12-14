@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createApp } from './app.js';
@@ -19,7 +20,14 @@ await seed(db, {
   invite: process.env.COURSE_INVITE,
 });
 const app = createApp(db, { webRoot: fileURLToPath(dist), origins: [origin] });
-const server = app.listen(port, host, () => console.log('课程网站 ' + origin));
+const server = app.listen(port, host, () => {
+  console.log('课程网站 ' + origin);
+  if (process.platform === 'win32' && process.argv.includes('--open')) {
+    execFile('rundll32.exe', ['url.dll,FileProtocolHandler', origin], { windowsHide: true }, (error) => {
+      if (error) console.log('请在浏览器打开 ' + origin);
+    });
+  }
+});
 runExamClock(server, app.locals.settleExpiredExams);
 server.requestTimeout = 60_000;
 for (const signal of ['SIGINT', 'SIGTERM']) {

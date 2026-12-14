@@ -38,7 +38,7 @@ test('作业截止与批改锁定、固定试卷、错题状态与课程互动',
     const response = await hit(register ? '/register' : '/login', register ? 201 : 200, { method: 'POST', body }, true);
     return response.headers.get('set-cookie').split(';')[0];
   }
-  const teacher = await auth(false, { username: 'teacher', password: 'CourseTeacher2026!' });
+  const teacher = await auth(false, { username: 'teacher', password: '12345678' });
   const first = await auth(true, { username: 'one', name: '学生甲', password: 'Password2026' });
   const second = await auth(true, { username: 'two', name: '学生乙', password: 'Password2026' });
   await get('/assignments', undefined, 401);

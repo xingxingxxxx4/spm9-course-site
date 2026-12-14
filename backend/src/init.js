@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { databasePath, migrate, openDatabase, transaction } from './db.js';
-import { digest, hashPassword, passwordValid, usernameValid } from './security.js';
+import { digest, hashPassword, LOCAL_DEMO_PASSWORD, passwordValid, usernameValid } from './security.js';
 
 export async function seed(db, config = {}) {
   migrate(db);
   if (db.prepare('SELECT id FROM courses WHERE id = 1').get()) return false;
   const username = config.username ?? 'teacher';
-  const password = config.password ?? 'CourseTeacher2026!';
+  const password = config.password ?? LOCAL_DEMO_PASSWORD;
   const invite = config.invite ?? 'PROCESS-2026';
   if (!usernameValid(username) || !passwordValid(password) || !/^[A-Z0-9-]{6,64}$/.test(invite)) {
     throw new Error('初始化账号、密码或邀请码格式不正确。');
