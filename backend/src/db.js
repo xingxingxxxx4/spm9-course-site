@@ -9,7 +9,7 @@ export function openDatabase(path = databasePath) {
   mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path, { timeout: 5000 });
   try {
-    db.exec('PRAGMA foreign_keys = ON');
+    db.exec('PRAGMA foreign_keys = ON; PRAGMA synchronous = FULL');
     const { version } = db.prepare('SELECT sqlite_version() AS version').get();
     const [major, minor, patch] = version.split('.').map(Number);
     // https://sqlite.org/wal.html#the_wal_reset_bug

@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { createApp } from '../src/app.js';
@@ -28,10 +30,11 @@ async function boot(t, production = false, db = new DatabaseSync(':memory:')) {
   t.after(stop);
   const root = 'http://127.0.0.1:' + server.address().port + '/api';
   async function request(path, status, cookie, method, data) {
+    const multipart = data instanceof FormData;
     const response = await fetch(root + path, {
       method: method ?? 'GET',
-      headers: { ...(cookie && { Cookie: cookie }), ...(data && { 'Content-Type': 'application/json' }) },
-      body: data ? JSON.stringify(data) : undefined,
+      headers: { ...(cookie && { Cookie: cookie }), ...(data && !multipart && { 'Content-Type': 'application/json' }) },
+      body: data && (multipart ? data : JSON.stringify(data)),
     });
     assert.equal(response.status, status, method + ' ' + path + ' ' + JSON.stringify(data?.mode));
     return response;
@@ -226,4 +229,134 @@ test('重启服务时主动处理落盘的到期答卷，错题在解析开放�
   const opened = await fetch(entry, { headers });
   assert.equal(opened.status, 200);
   assert.equal((await opened.json()).mistake.question.explanation, '待开放的解析');
+});
+
+test('课程权限矩阵区分本人、同课学生、外课账号、非本课教师和停用成员', async (t) => {
+  const { db, request, json, cookie, instructor } = await boot(t);
+  const owner = await cookie('/register', 201, account);
+  const peer = await cookie('/register', 201, { ...account, username: 'peer' });
+  const stranger = await cookie('/register', 201, { ...account, username: 'stranger' });
+  const outsiderTeacher = db.prepare("INSERT INTO users(username,name,password_hash,role) SELECT 'other_teacher','其他教师',password_hash,role FROM users WHERE username='teacher' RETURNING id").get();
+  const outsider = await cookie('/login', 200, { username: 'other_teacher', password: 'TestInstructor2026!' });
+  db.prepare("INSERT INTO courses(title,description,teacher_id,invite_hash) VALUES ('其他课','隔离课程',?,'test-other-invite')")
+    .run(outsiderTeacher.id);
+  const studentId = db.prepare('SELECT id FROM users WHERE username=?').get(account.username).id;
+  db.prepare("DELETE FROM memberships WHERE user_id=(SELECT id FROM users WHERE username='stranger')").run();
+  const { id } = await json(learning + '/assignments', 201, instructor, 'POST', {
+    title: '鉴权作业', instructions: '只用合成附件', deadline: Date.now() + 60000, max_score: 10,
+  });
+  const assignment = learning + '/assignments/' + id;
+  const sample = new FormData();
+  sample.set('attachment', new Blob(['隔离附件测试'], { type: 'text/plain' }), '附件.txt');
+  await request(assignment + '/submission', 204, owner, 'PUT', sample);
+  const item = (await json(assignment, 200, owner)).submissions[0];
+  const file = assignment + '/submissions/' + item.id + '/attachment';
+  assert.equal(await (await request(file, 200, owner)).text(), '隔离附件测试');
+  assert.equal(await (await request(file, 200, instructor)).text(), '隔离附件测试');
+  for (const [session, expected] of [[null, 401], [peer, 404], [stranger, 403], [outsider, 403]]) {
+    await request(file, expected, session);
+  }
+  await request(learning + '/grades/course.csv', 403, outsider);
+  await request(learning + '/grades/course.csv', 403, peer);
+  await request(learning + '/members/' + studentId + '/reset-password', 403, outsider, 'POST');
+  db.prepare('INSERT INTO memberships(course_id,user_id) VALUES (2,?)').run(studentId);
+  await request(learning + '/members/' + studentId + '/reset-password', 409, instructor, 'POST');
+  db.prepare('UPDATE memberships SET active=0 WHERE course_id=1 AND user_id=?').run(studentId);
+  await request(file, 403, owner);
+  await request(assignment + '/submission', 403, owner, 'PUT', { body: '停用后提交' });
+});
+
+test('同一账号受限时，同一来源的其他学生仍可登录', async (t) => {
+  const { request, cookie } = await boot(t);
+  await cookie('/register', 201, account);
+  for (let index = 0; index < 10; index++) {
+    await request('/login', 401, null, 'POST', { ...account, password: 'WrongPassword2026' });
+  }
+  const limited = await request('/login', 429, null, 'POST', account);
+  assert.ok(Number(limited.headers.get('retry-after')) > 0);
+  await cookie('/login', 200, { username: 'teacher', password: 'TestInstructor2026!' });
+});
+
+test('在线备份和校验恢复保留账号、进度、课件、附件、头像、答卷和成绩', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'course-restore-'));
+  const source = join(dir, 'original.sqlite');
+  const backup = join(dir, 'backup.sqlite');
+  const restored = join(dir, 'isolated', 'restored.sqlite');
+  const { db, request, json, cookie, instructor, stop } = await boot(t, false, openDatabase(source));
+  let reopened;
+  let server;
+  t.after(async () => {
+    await stop();
+    if (server) await new Promise((resolve) => server.close(resolve));
+    reopened?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const student = await cookie('/register', 201, account);
+  const course = await json('/courses/1', 200, student);
+  const chapter = course.chapters.find((row) => row.materials.length);
+  const material = '/courses/1/chapters/' + chapter.id + '/materials/' + chapter.materials[0].id;
+  const originalMaterial = Buffer.from(await (await request(material, 200, student)).arrayBuffer());
+  await request('/courses/1/chapters/' + chapter.id + '/completion', 204, student, 'PUT');
+  const avatar = new FormData();
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jH1sAAAAASUVORK5CYII=', 'base64');
+  avatar.set('file', new Blob([png], { type: 'image/png' }), 'synthetic.png');
+  await request('/profile/avatar', 200, student, 'PUT', avatar);
+  const { id } = await json(learning + '/assignments', 201, instructor, 'POST', {
+    title: '恢复作业', instructions: '提交附件', deadline: Date.now() + 60000, max_score: 10,
+  });
+  const assignment = learning + '/assignments/' + id;
+  const attachment = new FormData();
+  attachment.set('attachment', new Blob(['恢复副本的附件'], { type: 'text/plain' }), 'sample.txt');
+  await request(assignment + '/submission', 204, student, 'PUT', attachment);
+  const submission = (await json(assignment, 200, instructor)).submissions[0];
+  await request(assignment + '/submissions/' + submission.id + '/grade', 204, instructor, 'PUT',
+    { submitted_at: submission.submitted_at, score: 9, feedback: '恢复批改记录' });
+  const { id: question } = await json(learning + '/questions', 201, instructor, 'POST', {
+    kind: 'boolean', difficulty: 'easy', prompt: '恢复考试', answer: [0], explanation: '示例解析',
+  });
+  const { id: exam } = await json(learning + '/exams', 201, instructor, 'POST', { title: '恢复测验', question_ids: [question] });
+  const examPath = learning + '/exams/' + exam;
+  await request(examPath + '/start', 200, student, 'POST');
+  const { id: attempt } = await json(examPath + '/attempts', 201, student, 'POST', { previous: 0, revision: 0, answers: { 1: [0] } });
+  assert.equal(db.prepare('SELECT score FROM attempts WHERE id=?').get(attempt).score, 1);
+
+  function command(script, args) {
+    return spawnSync(process.execPath, [fileURLToPath(new URL('../src/' + script + '.js', import.meta.url)), ...args], {
+      env: { ...process.env, COURSE_DB: source }, encoding: 'utf8', timeout: 15000,
+    });
+  }
+  const created = command('backup', [backup]);
+  assert.equal(created.status, 0, created.stderr);
+  const recovered = command('restore', [backup, restored]);
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.notEqual(command('restore', [backup, restored]).status, 0, '恢复不得覆盖已有文件');
+  const manifest = JSON.parse(readFileSync(backup + '.manifest.json', 'utf8'));
+  writeFileSync(backup + '.manifest.json', JSON.stringify({ ...manifest, sha256: '0'.repeat(64) }));
+  assert.notEqual(command('restore', [backup, join(dir, 'bad.sqlite')]).status, 0);
+
+  reopened = openDatabase(restored);
+  server = createApp(reopened).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const base = 'http://127.0.0.1:' + server.address().port + '/api';
+  const signIn = await fetch(base + '/login', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(account),
+  });
+  assert.equal(signIn.status, 200);
+  const headers = { Cookie: signIn.headers.get('set-cookie').split(';')[0] };
+  const read = async (path) => {
+    const response = await fetch(base + path, { headers });
+    assert.equal(response.status, 200, path);
+    return response;
+  };
+  const progress = (await (await read('/courses/1')).json()).progress;
+  assert.equal(progress.completed, 1);
+  assert.deepEqual(Buffer.from(await (await read(material)).arrayBuffer()), originalMaterial);
+  assert.deepEqual(Buffer.from(await (await read('/profile/avatar')).arrayBuffer()), png);
+  const details = await (await read(assignment)).json();
+  assert.equal(details.submissions[0].score, 9);
+  assert.equal(details.submissions[0].feedback, '恢复批改记录');
+  assert.equal(await (await read(assignment + '/submissions/' + submission.id + '/attachment')).text(), '恢复副本的附件');
+  const result = await (await read(examPath + '/attempts/' + attempt)).json();
+  assert.equal(result.attempt.score, 1);
+  assert.deepEqual(result.attempt.answers, [[0]]);
 });

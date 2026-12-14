@@ -13,6 +13,9 @@ export async function hashPassword(value) {
 }
 
 export async function matchesPassword(value, stored = dummyHash) {
-  const [salt, hash] = stored.split(':');
-  return timingSafeEqual(await derive(value, salt, 64), Buffer.from(hash, 'hex'));
+  const wellFormed = /^[0-9a-f]{32}:[0-9a-f]{128}$/.test(stored);
+  const [salt, hash] = (wellFormed ? stored : dummyHash).split(':');
+  const candidate = await derive(value, salt, 64);
+  const equal = timingSafeEqual(candidate, Buffer.from(hash, 'hex'));
+  return wellFormed && equal;
 }

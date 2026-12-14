@@ -147,6 +147,32 @@ def exercise_learning(page, username, suffix, sample, artifacts, sign_in, assert
     expect(answer).to_have_value("验收范围、结果和遗留事项，附改进建议。")
     expect(main.get_by_role("checkbox", name=re.compile(r"^A\s*启动"))).to_be_checked()
     expect(main.get_by_text("草稿已保存", exact=True)).to_be_visible(timeout=10000)
+    second_tab = page.context.new_page()
+    try:
+        second_tab.goto(page.url, wait_until="networkidle")
+        second_main = second_tab.get_by_role("main")
+        second_main.get_by_role("listitem").filter(has_text=exam).get_by_role("button", name="继续答题").click()
+        stale_answer = second_main.locator("article").filter(has_text=subjective).get_by_label("题作答", exact=False)
+        expect(stale_answer).to_have_value("验收范围、结果和遗留事项，附改进建议。")
+        draft_requests = []
+
+        def count_saves(req):
+            if req.method == "PUT" and req.url.endswith("/draft"):
+                draft_requests.append(req)
+
+        page.on("request", count_saves)
+        try:
+            answer.fill("")
+            answer.press_sequentially("验收范围、结果和遗留事项，附改进建议和依据。", delay=40)
+            expect(main.get_by_text("草稿已保存", exact=True)).to_be_visible(timeout=10000)
+            assert len(draft_requests) == 1
+        finally:
+            page.remove_listener("request", count_saves)
+        stale_answer.fill("陈旧页面的修改")
+        expect(second_main.get_by_text("另一个页面更新了答卷", exact=False)).to_be_visible(timeout=10000)
+        expect(answer).to_have_value("验收范围、结果和遗留事项，附改进建议和依据。")
+    finally:
+        second_tab.close()
     page.screenshot(path=artifacts / f"{suffix}-exam-draft.png", full_page=True)
     main.get_by_role("button", name="交卷", exact=True).click()
     main.get_by_role("button", name="确认交卷", exact=True).click()

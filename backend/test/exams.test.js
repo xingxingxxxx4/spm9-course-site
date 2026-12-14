@@ -179,3 +179,20 @@ test('迁移保留旧答卷和练习状态并恢复累计错误次数', (t) => {
   const attempt = db.prepare('SELECT score,objective_score,graded_at FROM attempts WHERE id=3').get();
   assert.deepEqual({ ...attempt }, { score: 1, objective_score: 1, graded_at: 31 });
 });
+
+test('迁移执行一部分后失败会回滚数据库版本与已执行变更', (t) => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  for (const file of ['001.sql', '002.sql', '003.sql', '004.sql', '005.sql']) {
+    db.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));
+  }
+  // Let migration 006 succeed and force migration 007 to stop on a schema conflict.
+  db.exec('CREATE TABLE exam_drafts (fixture INTEGER)');
+  assert.throws(() => migrate(db), /exam_drafts/);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 5);
+  assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='exam_starts'").get(), undefined);
+  db.exec('DROP TABLE exam_drafts');
+  migrate(db);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 9);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+});

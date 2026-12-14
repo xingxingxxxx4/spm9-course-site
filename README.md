@@ -37,7 +37,7 @@ npm --prefix backend run local
 
 正式环境使用课程邀请码和资料核验。教师可在「课程成员」粘贴学号、真实姓名和班级三列导入名单，再审核学生账号并开通课程。教师发起密码重置后，通过单独渠道把 30 分钟有效的一次性凭证交给该学生。
 
-[本轮功能、业务规则与验收记录](UPGRADE-V1.2.md)
+[V1.2 业务规则](UPGRADE-V1.2.md) · [V1.3 工程加固](UPGRADE-V1.3.md)
 
 ### 导入课程演示内容
 
@@ -87,6 +87,7 @@ API 测试使用临时 SQLite，覆盖旧库迁移、课程与角色权限、用
 
 ```powershell
 npm --prefix backend run backup -- data/course-backup.sqlite
+npm --prefix backend run restore -- data/course-backup.sqlite data/course-restored.sqlite
 ```
 
-恢复时将备份复制为一个新数据库文件，指定它为 `COURSE_DB`，并用另一个端口启动恢复实例。检查健康、登录、课程进度及课件，然后在维护窗口停掉原 API、切换服务的数据库路径并重启。保留原数据库用于回退。测试已经用临时副本启动恢复实例，验证 SQLite 完整性、学生进度及课件内容一致。
+恢复命令会先用配套清单校验备份，再写入全新的数据库文件。将该文件指定为 `COURSE_DB`，并用另一个端口启动恢复实例。核验通过后，在维护窗口停掉原 API、切换服务的数据库路径并重启。保留原数据库用于回退。操作与演练细节见 [备份恢复说明](BACKUP-RESTORE.md)。

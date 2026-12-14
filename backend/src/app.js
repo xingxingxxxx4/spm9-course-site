@@ -60,17 +60,30 @@ export function createApp(db, { webRoot, production = false, origins = ['http://
   });
   app.use('/api', express.json({ limit: '1mb' }));
 
+  function recordAttempt(key, limit, now) {
+    const entry = attempts.get(key);
+    const window = entry?.until > now ? entry : { count: 0, until: now + 60_000 };
+    if (window.count >= limit) return Math.max(1, Math.ceil((window.until - now) / 1000));
+    window.count++;
+    attempts.set(key, window);
+    return 0;
+  }
+
   function throttle(req, res, next) {
     const now = Date.now();
     if (now - lastSweep > 60_000) {
       for (const [key, value] of attempts) if (value.until <= now) attempts.delete(key);
       lastSweep = now;
     }
-    const key = req.ip;
-    const entry = attempts.get(key);
-    const window = entry?.until > now ? entry : { count: 0, until: now + 60_000 };
-    if (++window.count > 40) return next(fail(429, '请求过多，请稍后再试。'));
-    attempts.set(key, window);
+    const loginRequest = req.path === '/api/login';
+    const username = loginRequest ? text(req.body?.username).toLowerCase() : '';
+    const sourceWait = recordAttempt(req.path + ':' + req.ip, loginRequest ? 160 : 40, now);
+    const accountWait = !sourceWait && usernameValid(username) ? recordAttempt('login:' + username, 10, now) : 0;
+    const retryAfter = sourceWait || accountWait;
+    if (retryAfter) {
+      res.set('Retry-After', String(retryAfter));
+      return next(fail(429, '请求过多，请稍后再试。'));
+    }
     next();
   }
 

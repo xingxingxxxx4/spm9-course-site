@@ -1,5 +1,6 @@
 import multer from 'multer';
 import { extname } from 'node:path';
+import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import { transaction } from '../db.js';
 import { FILE_LIMIT, mediaTypes, validateMaterial } from '../materials.js';
 import { audit, courseId, fail, field, found, integer, key, student, teacher } from './shared.js';
@@ -36,6 +37,7 @@ export function assignmentStatistics(db, id, assignmentId = null) {
 }
 
 export function assignmentRoutes(router, db) {
+  let pendingFileWrite = Promise.resolve();
   const upload = multer({ storage: multer.memoryStorage(), defParamCharset: 'utf8',
     limits: { files: 1, fields: 1, fieldSize: 16000, fileSize: FILE_LIMIT + 1 } }).single('attachment');
   const assignment = (req) => found(db.prepare('SELECT * FROM assignments WHERE course_id=? AND id=?')
@@ -128,37 +130,49 @@ export function assignmentRoutes(router, db) {
   }, async (req, res) => {
     const body = field(req.body?.body, '提交内容', 3500, false);
     const file = req.file;
-    let extension = null;
-    const filename = file ? field(file.originalname, '文件名', 180) : null;
-    if (file) {
-      if (file.size > FILE_LIMIT) throw fail(413, '附件不能超过 10 MB。');
-      if (/[\u0000-\u001f\u007f]/.test(filename)) throw fail(400, '文件名包含无效字符。');
-      extension = await validateAttachment(filename, file.buffer);
-      if (!extension) throw fail(415, '附件须为有效的 PDF、DOC、DOCX 或 TXT。');
-    }
-    transaction(db, () => {
-      const item = studentAssignment(req);
-      if (!db.prepare('SELECT 1 FROM memberships WHERE course_id=? AND user_id=? AND active=1')
-        .get(item.course_id, req.user.id) || !db.prepare('SELECT 1 FROM sessions WHERE token_hash=? AND expires>?')
-        .get(req.sessionHash, Date.now())) throw fail(403, '课程访问权限或会话已变更。');
-      const prior = db.prepare('SELECT filename,graded_at,submitted_at,return_until FROM assignment_submissions WHERE assignment_id=? AND user_id=?')
-        .get(item.id, req.user.id);
-      const now = Date.now();
-      if (prior?.return_until != null) {
-        if (now >= prior.return_until) throw fail(409, '退回修改期限已过。');
-      } else {
-        if (prior && prior.graded_at !== null) throw fail(409, '作业已批改，提交已锁定。');
-        if (now >= item.deadline) throw fail(409, '已到截止时间，提交已关闭。');
+    const persist = async () => {
+      let extension = null;
+      const filename = file ? field(file.originalname, '文件名', 180) : null;
+      if (file) {
+        if (file.size > FILE_LIMIT) throw fail(413, '附件不能超过 10 MB。');
+        if (/[\u0000-\u001f\u007f]/.test(filename)) throw fail(400, '文件名包含无效字符。');
+        extension = await validateAttachment(filename, file.buffer);
+        if (!extension) throw fail(415, '附件须为有效的 PDF、DOC、DOCX 或 TXT。');
       }
-      if (!body && !file && !prior?.filename) throw fail(400, '请填写提交内容或上传附件。');
-      const submittedAt = prior ? Math.max(now, prior.submitted_at + 1) : now;
-      db.prepare(`INSERT INTO assignment_submissions(assignment_id,user_id,body,filename,extension,attachment,submitted_at)
-        VALUES (?,?,?,?,?,?,?) ON CONFLICT(assignment_id,user_id) DO UPDATE SET body=excluded.body,
-        filename=coalesce(excluded.filename,filename),extension=coalesce(excluded.extension,extension),
-        attachment=coalesce(excluded.attachment,attachment),submitted_at=excluded.submitted_at,
-        revision=revision+1,return_until=NULL,score=NULL,feedback=NULL,graded_at=NULL`)
-        .run(item.id, req.user.id, body, filename, extension, file?.buffer ?? null, submittedAt);
-    });
+      if (res.destroyed) return;
+      transaction(db, () => {
+        const item = studentAssignment(req);
+        if (!db.prepare('SELECT 1 FROM memberships WHERE course_id=? AND user_id=? AND active=1')
+          .get(item.course_id, req.user.id) || !db.prepare('SELECT 1 FROM sessions WHERE token_hash=? AND expires>?')
+          .get(req.sessionHash, Date.now())) throw fail(403, '课程访问权限或会话已变更。');
+        const prior = db.prepare('SELECT filename,graded_at,submitted_at,return_until FROM assignment_submissions WHERE assignment_id=? AND user_id=?')
+          .get(item.id, req.user.id);
+        const now = Date.now();
+        if (prior?.return_until != null) {
+          if (now >= prior.return_until) throw fail(409, '退回修改期限已过。');
+        } else {
+          if (prior && prior.graded_at !== null) throw fail(409, '作业已批改，提交已锁定。');
+          if (now >= item.deadline) throw fail(409, '已到截止时间，提交已关闭。');
+        }
+        if (!body && !file && !prior?.filename) throw fail(400, '请填写提交内容或上传附件。');
+        const submittedAt = prior ? Math.max(now, prior.submitted_at + 1) : now;
+        db.prepare(`INSERT INTO assignment_submissions(assignment_id,user_id,body,filename,extension,attachment,submitted_at)
+          VALUES (?,?,?,?,?,?,?) ON CONFLICT(assignment_id,user_id) DO UPDATE SET body=excluded.body,
+          filename=coalesce(excluded.filename,filename),extension=coalesce(excluded.extension,extension),
+          attachment=coalesce(excluded.attachment,attachment),submitted_at=excluded.submitted_at,
+          revision=revision+1,return_until=NULL,score=NULL,feedback=NULL,graded_at=NULL`)
+          .run(item.id, req.user.id, body, filename, extension, file?.buffer ?? null, submittedAt);
+      });
+    };
+    if (file) {
+      // Yield between synchronous BLOB transactions so answer requests can be processed.
+      const write = pendingFileWrite.then(() => yieldToRequests()).then(persist);
+      pendingFileWrite = write.catch(() => {});
+      await write;
+    } else {
+      await persist();
+    }
+    if (res.destroyed) return;
     res.sendStatus(204);
   });
   router.put('/assignments/:id/submissions/:submissionId/return', teacher, (req, res) => {
@@ -204,6 +218,7 @@ export function assignmentRoutes(router, db) {
       .get(req.params.submissionId, item.id, Number(teacherOwnsCourse), req.user.id);
     found(row, '附件');
     const mediaType = row.extension === 'txt' ? 'text/plain' : mediaTypes[row.extension];
+    res.set('Content-Security-Policy', "sandbox; default-src 'none'");
     res.attachment(row.filename).type(mediaType).send(Buffer.from(row.attachment));
   });
 }

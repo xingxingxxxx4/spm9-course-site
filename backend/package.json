@@ -12,6 +12,7 @@
     "start": "node --env-file-if-exists=.env src/server.js",
     "init": "node --env-file-if-exists=.env src/init.js",
     "backup": "node --env-file-if-exists=.env src/backup.js",
+    "restore": "node src/restore.js",
     "build": "node build.js",
     "test": "node --test"
   },
