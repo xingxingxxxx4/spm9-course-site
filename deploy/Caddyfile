@@ -1,0 +1,22 @@
+course.example.edu {
+    # 将站点域名、前端路径和 API 地址替换为本站的部署值。
+    handle /api/* {
+        reverse_proxy 127.0.0.1:3100
+    }
+
+    handle {
+        root * /srv/course-web/current
+        encode zstd gzip
+        header {
+            X-Content-Type-Options nosniff
+            Referrer-Policy same-origin
+        }
+        @assets path /assets/*
+        header @assets Cache-Control "public, max-age=31536000, immutable"
+        @index path / /index.html
+        header @index Cache-Control "no-cache"
+        file_server
+    }
+
+    log
+}

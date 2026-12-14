@@ -1,0 +1,24 @@
+{
+  "name": "process-course-api",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "local": "node --env-file-if-exists=.env src/local.js",
+    "import-demo": "node --env-file-if-exists=.env src/course-demo.js",
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "init": "node --env-file-if-exists=.env src/init.js",
+    "backup": "node --env-file-if-exists=.env src/backup.js",
+    "build": "node build.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "cfb": "1.2.2",
+    "express": "5.3.0",
+    "multer": "2.5.0",
+    "yauzl": "3.4.0"
+  }
+}
