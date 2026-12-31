@@ -1,5 +1,6 @@
 <script setup>
-import { nextTick, onMounted, reactive, ref } from 'vue';
+import RefreshButton from './RefreshButton.vue';
+import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { api } from '../api.js';
 import { displayAnswer } from './examPresentation.js';
 import { difficultyLabel, typeLabel, useLearning } from './useLearning.js';
@@ -11,6 +12,13 @@ const { pending, busy, error, notice, request, run, commit } = useLearning(props
 const bank = ref(null);
 const availableChapters = ref([]);
 const filter = ref('');
+const chapterFilter = ref('');
+const kindFilter = ref('');
+const search = ref('');
+const visible = computed(() => (bank.value ?? []).filter((item) =>
+  (!chapterFilter.value || String(item.chapter_id ?? 'unassigned') === chapterFilter.value) &&
+  (!kindFilter.value || item.kind === kindFilter.value) &&
+  [item.prompt, item.explanation].some((value) => value?.toLowerCase().includes(search.value.toLowerCase()))));
 const editing = ref(null);
 const deleting = ref(null);
 const panel = ref(null);
@@ -75,14 +83,14 @@ function deleteQuestion(item) {
     deleting.value = null;
     if (editing.value === item.id) reset();
     await readBank();
-  }, '题目已删除。');
+  }, '题目已从题库移除，已发布试卷和历史记录保留。');
 }
 </script>
 
 <template>
   <section class="module">
     <header class="section-heading"><h2>题库</h2>
-      <button class="outline" :disabled="busy" @click="run('load', readBank)">刷新列表</button>
+      <RefreshButton :disabled="busy" @click="run('load', readBank)" label="刷新列表" />
     </header>
     <Feedback v-bind="{ pending, error, notice }" />
     <details ref="panel" class="module-card">
@@ -112,7 +120,7 @@ function deleteQuestion(item) {
         <label>解析<textarea v-model.trim="draft.explanation" required maxlength="1000" rows="2"></textarea></label>
         <div class="button-row">
           <button class="primary" :disabled="busy">保存题目</button>
-          <button v-if="editing" type="button" class="outline" :disabled="busy" @click="reset">取消编辑</button>
+          <button v-if="editing" type="button" class="text-button" :disabled="busy" @click="reset">取消编辑</button>
         </div>
       </form>
     </details>
@@ -120,16 +128,25 @@ function deleteQuestion(item) {
       <option value="">全部难度</option>
       <option v-for="(label, key) in difficultyLabel" :key="key" :value="key">{{ label }}</option>
     </select></label>
-    <p v-if="bank && !bank.length && !pending" class="empty">{{ filter ? '该难度暂无题目' : '题库暂无题目' }}</p>
-    <ul v-else-if="bank?.length" class="module-list">
-      <li v-for="item in bank" :key="item.id" class="module-row question-row">
+    <div class="module-grid module-card">
+      <label>所属章节<select v-model="chapterFilter"><option value="">全部章节</option><option value="unassigned">未归类</option>
+        <option v-for="chapter in availableChapters" :key="chapter.id" :value="String(chapter.id)">{{ chapter.title }}</option></select></label>
+      <label>题型筛选<select v-model="kindFilter"><option value="">全部题型</option>
+        <option v-for="(label, key) in typeLabel" :key="key" :value="key">{{ label }}</option></select></label>
+      <label>搜索题目<input v-model.trim="search" type="search" placeholder="搜索题干或解析"></label>
+      <p class="muted">当前条件下共 {{ visible.length }} 道题</p>
+    </div>
+    <p v-if="bank && !visible.length && !pending" class="empty">暂无匹配题目，请调整筛选条件。</p>
+    <ul v-else-if="visible.length" class="module-list">
+      <li v-for="item in visible" :key="item.id" class="module-row question-row">
         <div><h3>{{ item.prompt }}</h3>
           <p>{{ typeLabel[item.kind] }} · {{ difficultyLabel[item.difficulty] }} · {{ item.chapter_title || '未归类' }}</p>
           <p v-if="item.kind !== 'short'">答案 {{ displayAnswer(item.answer) }}</p>
         </div>
         <div v-if="deleting === item.id" class="button-row">
+          <p class="muted">从题库移除后，已发布试卷、答卷和错题记录仍保留。</p>
           <button class="danger" :disabled="busy" @click="deleteQuestion(item)">确认删除</button>
-          <button class="outline" :disabled="busy" @click="deleting = null">取消</button>
+          <button class="text-button" :disabled="busy" @click="deleting = null">取消</button>
         </div>
         <div v-else class="button-row">
           <button class="outline" :disabled="busy" @click="edit(item)">编辑题目</button>

@@ -2,7 +2,7 @@ import multer from 'multer';
 import { extname } from 'node:path';
 import { setImmediate as yieldToRequests } from 'node:timers/promises';
 import { transaction } from '../db.js';
-import { FILE_LIMIT, mediaTypes, validateMaterial } from '../materials.js';
+import { ASSIGNMENT_FILE_LIMIT as FILE_LIMIT, mediaTypes, validateMaterial } from '../materials.js';
 import { audit, courseId, fail, field, found, integer, key, student, teacher } from './shared.js';
 
 const allowedAttachments = new Set(['pdf', 'doc', 'docx', 'txt']);

@@ -40,7 +40,7 @@ export function transaction(db, callback) {
 export function migrate(db) {
   transaction(db, () => {
     const version = db.prepare('PRAGMA user_version').get().user_version;
-    const migrations = ['001.sql', '002.sql', '003.sql', '004.sql', '005.sql', '006.sql', '007.sql', '008.sql', '009.sql'];
+    const migrations = ['001.sql', '002.sql', '003.sql', '004.sql', '005.sql', '006.sql', '007.sql', '008.sql', '009.sql', '010.sql', '011.sql', '012.sql', '013.sql'];
     if (version > migrations.length) throw new Error('数据库版本高于当前程序支持的版本。');
     for (const [index, file] of migrations.entries()) {
       if (version <= index) db.exec(readFileSync(new URL('../migrations/' + file, import.meta.url), 'utf8'));

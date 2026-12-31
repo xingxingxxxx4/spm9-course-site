@@ -4,7 +4,7 @@ import { api, newRequestKey } from '../api.js';
 export const formatTime = (time) => new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium', timeStyle: 'short',
 }).format(time);
-export const typeLabel = { single: '单选', boolean: '判断', multiple: '多选', short: '主观简答' };
+export const typeLabel = { single: '单选', boolean: '判断', multiple: '多选', fill: '填空', short: '主观简答' };
 export const difficultyLabel = { easy: '基础', medium: '进阶', hard: '挑战' };
 
 export function useLearning(props, emit) {

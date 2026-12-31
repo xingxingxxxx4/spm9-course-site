@@ -75,7 +75,7 @@ test('课程权限、上传、幂等、私人进度与备份恢复', async (t) =
   const otherTeacher = db.prepare(`INSERT INTO users(username,name,password_hash,role)
     SELECT 'teacher_other','其他课程教师',password_hash,'teacher' FROM users WHERE username='teacher'`)
     .run().lastInsertRowid;
-  db.prepare("INSERT INTO courses VALUES (2,'独立课程','课程归属检查',?,'independent-course')").run(otherTeacher);
+  db.prepare("INSERT INTO courses(id,title,description,teacher_id,invite_hash) VALUES (2,'独立课程','课程归属检查',?,'independent-course')").run(otherTeacher);
   await call('/courses/2', 403, one);
   await call('/courses/2', 403, { cookie: teacher });
   const other = cookieOf(await call('/login', 200, { method: 'POST', body: { ...login, username: 'teacher_other' } }));

@@ -1,7 +1,7 @@
 import multer from 'multer';
 import { transaction } from './db.js';
 import { field, fail } from './learning/shared.js';
-import { hashPassword, matchesPassword, passwordValid } from './security.js';
+import { hashPassword, matchesPassword, passwordValid, loginPasswordValid } from './security.js';
 
 const AVATAR_LIMIT = 2 * 1024 * 1024;
 const avatarUpload = multer({
@@ -38,7 +38,7 @@ export function profileRoutes(app, db, signedIn, throttle) {
 
   app.put(prefix + '/password', signedIn, throttle, async (req, res) => {
     const { currentPassword, newPassword } = req.body ?? {};
-    if (!passwordValid(currentPassword) || !passwordValid(newPassword)) {
+    if (!loginPasswordValid(currentPassword) || !passwordValid(newPassword)) {
       throw fail(400, '请输入原密码及 8–128 字符的新密码。');
     }
     const { password_hash } = db.prepare('SELECT password_hash FROM users WHERE id=?').get(req.user.id);

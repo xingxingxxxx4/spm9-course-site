@@ -35,8 +35,8 @@ const profileSection = ['profile', '个人资料'];
 const sections = computed(() => {
   const chapters = ['chapters', teacher.value ? '章节管理' : '我的课程', 'grid'];
   if (!course.value) return [chapters, profileSection];
-  return [chapters, ['announcements', '课程公告', 'file'], ['assignments', '作业', 'edit'],
-    ...(teacher.value ? [['questions', '题库', 'layers']] : []), ['exams', '在线考试', 'check'],
+  return [chapters, ...(!teacher.value ? [['resources', '课程资料', 'book']] : []), ['announcements', '课程公告', 'file'], ['assignments', '作业', 'edit'],
+    ['exams', '在线考试', 'check'],
     ...(teacher.value ? [] : [['mistakes', '错题本', 'book']]), ['posts', '课程讨论', 'chat'],
     ...(teacher.value ? [['stats', '课程统计', 'chart'], ['members', '课程成员', 'grid']] : []), profileSection];
 });
@@ -45,7 +45,7 @@ const section = computed(() => sections.value.find(([key]) => key === route.valu
 const entry = computed(() => Number(route.value.split('/')[1]) || undefined);
 const components = {
   members: Members,
-  assignments: Assignments, questions: Tests, exams: Tests, mistakes: Tests,
+  assignments: Assignments, exams: Tests, mistakes: Tests,
   announcements: Community, posts: Community, stats: Stats,
 };
 function readRoute() { route.value = location.hash.slice(1); }
@@ -55,9 +55,20 @@ function navigate(key) {
   window.scrollTo(0, 0);
 }
 const chapters = computed(() => data.value?.chapters ?? []);
+const chapterSearch = ref('');
+const chapterState = ref('');
+const visibleChapters = computed(() => chapters.value.filter((chapter) =>
+  (!chapterState.value || chapter.completed === (chapterState.value === 'completed')) &&
+  [chapter.title, chapter.description, chapter.content].some((value) => value?.toLowerCase().includes(chapterSearch.value.toLowerCase()))));
+const readingChapters = computed(() => chapters.value.filter((chapter) => chapter.id === selected.value));
+async function selectChapter(chapter) {
+  selected.value = chapter.id;
+  await nextTick();
+  document.getElementById('chapter-entry-' + chapter.id)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
 const navigation = computed(() => [
-  ['课程', ['chapters', 'announcements', 'members']],
-  ['考核', ['assignments', 'questions', 'exams', 'mistakes', 'stats']],
+  ['课程', ['chapters', 'resources', 'announcements', 'members']],
+  ['考核', ['assignments', 'exams', 'mistakes', 'stats']],
   ['互动', ['posts']],
 ].map(([title, keys]) => ({ title, links: sections.value.filter(([key]) => keys.includes(key)) }))
   .filter(({ links }) => links.length));
@@ -72,6 +83,8 @@ const materialPath = (chapter, material) => base.value + '/chapters/' + chapter.
 async function resumeLearning() {
   const chapterId = nextChapter.value?.id;
   if (!chapterId) return;
+  navigate('resources');
+  chapterSearch.value = chapterState.value = '';
   selected.value = chapterId;
   await nextTick();
   const entry = document.getElementById('chapter-entry-' + chapterId);
@@ -102,6 +115,7 @@ async function reload() {
     availableCourses.value = courses;
     const current = courses.find(({ id }) => id === course.value?.id) ?? courses[0];
     data.value = current ? await api('/courses/' + current.id) : null;
+    if (section.value[0] === 'resources' && chapters.value.some(({ id }) => id === entry.value)) selected.value = entry.value;
     if (selected.value !== 0 && !chapters.value.some(({ id }) => id === selected.value)) {
       selected.value = chapters.value[0]?.id ?? null;
     }
@@ -175,8 +189,9 @@ function changeTemporaryPassword() {
 }
 
 async function openTodo(item) {
-  navigate(item.section + '/' + item.id);
+  navigate((item.section === 'chapters' ? 'resources' : item.section) + '/' + item.id);
   if (item.section !== 'chapters') return;
+  chapterSearch.value = chapterState.value = '';
   selected.value = item.id;
   await nextTick();
   document.getElementById('chapter-entry-' + item.id)?.querySelector('button')?.focus();
@@ -190,12 +205,13 @@ function signOut() {
     mode.value = 'login';
     history.replaceState(null, '', location.pathname + location.search);
     readRoute();
-    notice.value = '已安全退出。';
+    notice.value = '';
   });
 }
 
 function changeCourse(id) {
   return run('change-course', async () => {
+    chapterSearch.value = chapterState.value = '';
     data.value = await api('/courses/' + id);
     selected.value = chapters.value[0]?.id ?? null;
     navigate('chapters');
@@ -220,6 +236,14 @@ async function show(kind, chapter = null, material = null) {
   dialog.value.showModal();
 }
 
+function uncomplete(chapter) {
+  return run('uncomplete', async () => {
+    await api(base.value + '/chapters/' + chapter.id + '/completion', { method: 'DELETE' });
+    notice.value = '已恢复为未完成，可重新学习本章。';
+    await reload();
+  });
+}
+
 function saveModal() {
   const current = modal.value;
   return run(current.kind, async () => {
@@ -233,7 +257,7 @@ function saveModal() {
     }
     if (kind === 'upload') {
       if (!file) throw new Error('请选择课件文件。');
-      if (file.size > 10 * 1024 * 1024) throw new Error('单个课件不能超过 10 MB。');
+      if (file.size > 50 * 1024 * 1024) throw new Error('单个课件不能超过 50 MB。');
       if (!/\.(pdf|pptx?|docx?)$/i.test(file.name)) throw new Error('请选择支持的课件格式。');
       const body = new FormData();
       body.append('file', file);
@@ -291,7 +315,6 @@ const modalLocked = computed(() => ['chapter', 'upload', 'delete', 'deleteChapte
       <div class="brand"><span class="brand-icon"><Icon name="book" /></span><span>课程中心</span></div>
       <div class="cover-content">
         <h1>项目过程管理</h1>
-        <p>课程课件、作业与在线考试</p>
       </div>
     </section>
     <main class="auth-main">
@@ -301,7 +324,7 @@ const modalLocked = computed(() => ['chapter', 'upload', 'delete', 'deleteChapte
       </section>
       <section v-else class="auth-form" aria-labelledby="auth-title">
         <h2 id="auth-title">{{ mode === 'login' ? '登录课程中心' : '注册学生账号' }}</h2>
-        <p class="muted">{{ mode === 'login' ? '教师与学生可从同一入口登录。' : (inviteRequired ? '使用课程邀请码注册，等待教师核验。' : '注册后自动加入《项目过程管理》课程。') }}</p>
+        <p v-if="mode !== 'login'" class="muted">{{ inviteRequired ? '使用课程邀请码注册，等待教师核验。' : '注册后自动加入《项目过程管理》课程。' }}</p>
         <p v-if="notice" class="success" role="status">{{ notice }}</p>
         <p v-if="actionError" class="error" role="alert">{{ actionError }}</p>
         <form @submit.prevent="authenticate">
@@ -314,8 +337,8 @@ const modalLocked = computed(() => ['chapter', 'upload', 'delete', 'deleteChapte
           </template>
           <label>账号<input v-model.trim="credentials.username" required pattern="[A-Za-z0-9_]{3,32}"
             placeholder="3–32 位字母、数字或下划线" autocomplete="username" autocapitalize="none"></label>
-          <label>密码<input v-model="credentials.password" type="password" required minlength="8" maxlength="128"
-            :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" placeholder="至少 8 个字符"></label>
+          <label>密码<input v-model="credentials.password" type="password" required :minlength="mode === 'login' ? 6 : 8" maxlength="128"
+            :autocomplete="mode === 'login' ? 'current-password' : 'new-password'" :placeholder="mode === 'login' ? '请输入密码' : '至少 8 个字符'"></label>
           <button class="primary full" :disabled="busy">{{ pending ? '正在提交…' : mode === 'login' ? '登录' : '注册并登录' }}</button>
         </form>
         <div class="auth-switch">{{ mode === 'login' ? '还没有学生账号？' : '已有账号？' }}
@@ -376,8 +399,8 @@ const modalLocked = computed(() => ['chapter', 'upload', 'delete', 'deleteChapte
         <div v-if="error" class="error" role="alert">{{ error }} <button class="outline" :disabled="loading" @click="reload">重试</button></div>
 
         <Profile v-if="section[0] === 'profile'" :user="user" :role="role" @updated="user = $event" @expired="expire" />
-        <template v-else-if="course && section[0] === 'chapters'">
-          <div class="course-overview">
+        <template v-else-if="course && ['chapters', 'resources'].includes(section[0])">
+          <div v-if="section[0] === 'chapters'" class="course-overview">
             <header class="course-hero">
               <div>
                 <h1>{{ course.title }}</h1>
@@ -403,24 +426,24 @@ const modalLocked = computed(() => ['chapter', 'upload', 'delete', 'deleteChapte
             </section>
           </div>
 
-          <StudentTodos v-if="!teacher" :key="course.id" :course-id="course.id" @open="openTodo" @expired="expire" />
+          <StudentTodos v-if="!teacher && section[0] === 'chapters'" :key="course.id + '-' + progress.completed" :course-id="course.id" @open="openTodo" @expired="expire" />
+          <header v-if="section[0] === 'resources'" class="section-heading"><div><h1 class="resources-page-title">课程资料</h1><p>{{ chapters.length }} 个章节 · {{ materialCount }} 份课件</p></div></header>
+          <div v-if="teacher || section[0] === 'resources'" class="learning-layout"><div class="learning-column">
           <section class="chapters" aria-labelledby="chapter-title">
             <div class="section-heading">
-              <div><h2 id="chapter-title">{{ teacher ? '章节管理' : '课程章节' }}</h2><p>{{ chapters.length }} 个章节</p></div>
+              <div><h2 id="chapter-title">{{ teacher ? '章节内容' : '章节学习' }}</h2></div>
               <button v-if="teacher" class="primary" :disabled="busy || loading" @click="show('chapter')"><Icon name="plus" :size="18" />新建章节</button>
             </div>
             <p v-if="!chapters.length" class="empty">暂无章节{{ teacher ? '，可以先新建一个章节。' : '，请等待教师发布。' }}</p>
-            <article v-for="(chapter, index) in chapters" :key="chapter.id" :id="'chapter-entry-' + chapter.id"
+            <article v-for="chapter in readingChapters" :key="chapter.id" :id="'chapter-entry-' + chapter.id"
               class="chapter" :class="{ expanded: selected === chapter.id }">
               <h3>
-                <button class="chapter-toggle" :aria-expanded="selected === chapter.id" :aria-controls="'chapter-' + chapter.id"
-                  @click="selected = selected === chapter.id ? 0 : chapter.id">
-                  <span class="chapter-number">{{ String(index + 1).padStart(2, '0') }}</span>
+                <div class="chapter-heading">
+                  <span class="chapter-number">{{ String(chapters.indexOf(chapter) + 1).padStart(2, '0') }}</span>
                   <span class="chapter-title">{{ chapter.title }}</span>
                   <span v-if="teacher" class="chapter-meta">{{ chapter.materials.length }} 份课件</span>
                   <span v-else class="chapter-meta" :class="{ done: chapter.completed }">{{ chapter.completed ? '已完成' : '未完成' }}</span>
-                  <Icon name="down" class="chevron" :size="18" />
-                </button>
+                </div>
               </h3>
               <div v-show="selected === chapter.id" :id="'chapter-' + chapter.id" class="chapter-body">
                 <p v-if="chapter.description" class="chapter-description">{{ chapter.description }}</p>
@@ -443,7 +466,7 @@ const modalLocked = computed(() => ['chapter', 'upload', 'delete', 'deleteChapte
                       <span class="file-icon"><Icon name="file" :size="19" /></span>
                       <div class="file-info"><strong>{{ material.name }}</strong><small>{{ material.extension.toUpperCase() }} · {{ Math.ceil(material.size / 1024) }} KB</small></div>
                       <div class="button-row file-actions">
-                        <button v-if="material.extension === 'pdf'" class="text-button" :disabled="busy" @click="show('preview', chapter, material)">预览</button>
+                        <button v-if="material.extension === 'pdf' || material.preview" class="text-button" :disabled="busy" @click="show('preview', chapter, material)">预览</button>
                         <button class="text-button" :disabled="busy" @click="download(chapter, material)">{{ pending === 'download' ? '下载中…' : '下载' }}</button>
                         <button v-if="teacher" class="text-button danger-text" :disabled="busy" @click="show('delete', chapter, material)">移除</button>
                       </div>
@@ -452,11 +475,27 @@ const modalLocked = computed(() => ['chapter', 'upload', 'delete', 'deleteChapte
                 </section>
                 <div v-if="!teacher" class="complete-row">
                   <span v-if="chapter.completed" class="done"><Icon name="check" :size="16" />本章已完成</span>
+                  <button v-if="chapter.completed" class="text-button" :disabled="busy || loading" @click="uncomplete(chapter)">重新学习</button>
                   <button v-else class="outline" :disabled="busy || loading" @click="complete(chapter)"><Icon name="check" :size="16" />{{ pending === 'complete' ? '正在保存…' : '标记完成' }}</button>
                 </div>
               </div>
             </article>
           </section>
+          </div>
+          <aside class="course-resources" aria-labelledby="course-resources-heading">
+            <header><h2 id="course-resources-heading">课程目录</h2><p>{{ chapters.length }} 个章节 · {{ materialCount }} 份课件</p></header>
+            <div class="resource-filters">
+              <label>搜索章节<input v-model.trim="chapterSearch" type="search" placeholder="章节名称或知识点"></label>
+              <label v-if="!teacher">学习状态<select v-model="chapterState"><option value="">全部章节</option><option value="incomplete">未完成</option><option value="completed">已完成</option></select></label>
+            </div>
+            <nav class="chapter-directory" aria-label="课程章节目录"><ol>
+              <li v-for="chapter in visibleChapters" :key="chapter.id"><button type="button" :aria-current="selected === chapter.id ? 'true' : undefined" @click="selectChapter(chapter)">
+                <span class="directory-number">{{ String(chapters.indexOf(chapter) + 1).padStart(2, '0') }}</span>
+                <span class="directory-title">{{ chapter.title }}<small>{{ chapter.materials.length }} 份课件<span v-if="!teacher"> · {{ chapter.completed ? '已完成' : '未完成' }}</span></small></span>
+              </button></li>
+            </ol></nav>
+            <p v-if="!visibleChapters.length" class="directory-empty">没有匹配的章节</p>
+          </aside></div>
         </template>
         <template v-else-if="course">
           <Suspense>
@@ -475,7 +514,7 @@ const modalLocked = computed(() => ['chapter', 'upload', 'delete', 'deleteChapte
     @close="modal = null" @cancel="modalLocked && $event.preventDefault()">
     <template v-if="modal">
       <header class="dialog-heading"><h2 id="dialog-title">{{ modalTitle }}</h2>
-        <button class="outline" type="button" :disabled="modalLocked" @click="dialog.close()">关闭</button>
+        <button class="icon-close" type="button" aria-label="关闭" title="关闭" :disabled="modalLocked" @click="dialog.close()">×</button>
       </header>
       <div class="dialog-body">
         <p v-if="modalError" class="error" role="alert">{{ modalError }}</p>
@@ -498,7 +537,7 @@ const modalLocked = computed(() => ['chapter', 'upload', 'delete', 'deleteChapte
               <label>排序<input v-model.number="chapterForm.position" required type="number" min="1" max="9999"></label>
             </template>
             <template v-if="modal.kind === 'upload'">
-              <p>上传至「{{ modal.chapter.title }}」。支持 PDF、PPT、PPTX、DOC、DOCX，单文件最多 10 MB。</p>
+              <p>上传至「{{ modal.chapter.title }}」。支持 PDF、PPT、PPTX、DOC、DOCX，单文件最多 50 MB。</p>
               <label>选择课件<input type="file" required accept=".pdf,.ppt,.pptx,.doc,.docx"
                 @change="modal.file = $event.target.files[0]; modal.key = newRequestKey(); modalError = ''"></label>
             </template>

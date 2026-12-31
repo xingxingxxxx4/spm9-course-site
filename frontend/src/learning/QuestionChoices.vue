@@ -11,6 +11,9 @@ function select(index) {
   if (existing) emit('update:modelValue', props.modelValue.filter((value) => value !== index));
   else emit('update:modelValue', props.question.kind === 'multiple' ? [...props.modelValue, index] : [index]);
 }
+function fill(index, value) {
+  emit('update:modelValue', props.question.choices.map((_, position) => position === index ? value : props.modelValue[position] ?? ''));
+}
 
 function move(event, index) {
   if (props.question.kind === 'multiple') return;
@@ -26,7 +29,14 @@ function move(event, index) {
 </script>
 
 <template>
-  <div class="choice-set" :role="question.kind === 'multiple' ? 'group' : 'radiogroup'" aria-label="答题选项">
+  <div v-if="question.kind === 'fill'" class="fill-answers">
+    <label v-for="(_, index) in question.choices" :key="index">第{{ index + 1 }}空
+      <input type="text" maxlength="300" :disabled="locked"
+        :value="Array.isArray(modelValue[index]) ? modelValue[index].join(' / ') : modelValue[index] ?? ''"
+        placeholder="请输入答案" @input="fill(index, $event.target.value)">
+    </label>
+  </div>
+  <div v-else class="choice-set" :role="question.kind === 'multiple' ? 'group' : 'radiogroup'" aria-label="答题选项">
     <button v-for="(choice, index) in question.choices" :key="index" type="button" class="choice"
       :role="question.kind === 'multiple' ? 'checkbox' : 'radio'" :aria-checked="modelValue.includes(index)"
       :tabindex="question.kind === 'multiple' || (modelValue.length ? modelValue.includes(index) : index === 0) ? 0 : -1"
@@ -36,3 +46,7 @@ function move(event, index) {
   </div>
   <button v-if="!locked && modelValue.length" type="button" class="text-button" @click="emit('update:modelValue', [])">清除作答</button>
 </template>
+
+<style scoped>
+.fill-answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; }
+</style>

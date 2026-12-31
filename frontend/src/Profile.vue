@@ -98,7 +98,7 @@ function savePassword() {
       <section class="profile-panel profile-password" aria-labelledby="profile-password">
         <h2 id="profile-password">修改密码</h2>
         <form @submit.prevent="savePassword">
-          <label>原密码<input v-model="password.currentPassword" type="password" required minlength="8" maxlength="128" autocomplete="current-password"></label>
+          <label>原密码<input v-model="password.currentPassword" type="password" required minlength="6" maxlength="128" autocomplete="current-password"></label>
           <label>新密码<input v-model="password.newPassword" type="password" required minlength="8" maxlength="128" autocomplete="new-password" placeholder="至少 8 个字符"></label>
           <label>确认新密码<input v-model="password.confirm" type="password" required minlength="8" maxlength="128" autocomplete="new-password"></label>
           <p v-if="feedback.password?.error" class="error" role="alert">{{ feedback.password.error }}</p>

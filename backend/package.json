@@ -9,6 +9,8 @@
   "scripts": {
     "local": "node --env-file-if-exists=.env src/local.js",
     "import-demo": "node --env-file-if-exists=.env src/course-demo.js",
+    "enrich": "node --env-file-if-exists=.env src/course-pack.js",
+    "showcase": "node --env-file-if-exists=.env src/showcase.js",
     "start": "node --env-file-if-exists=.env src/server.js",
     "init": "node --env-file-if-exists=.env src/init.js",
     "backup": "node --env-file-if-exists=.env src/backup.js",

@@ -64,41 +64,17 @@ export function courseWorkRoutes(router, db, settleExpired) {
     const user = req.user.id;
     const now = Date.now();
     const soon = now + 86400000;
-    const recent = now - 7 * 86400000;
     settleExpired();
-    const todos = db.prepare(`SELECT 'chapters' AS section,c.id,c.title,'待完成章节' AS label,NULL AS due
-      FROM chapters c LEFT JOIN completions p ON p.chapter_id=c.id AND p.user_id=? WHERE c.course_id=? AND p.user_id IS NULL
-      UNION ALL
-      SELECT 'assignments',a.id,a.title,CASE WHEN s.return_until IS NOT NULL THEN '退回修改'
-        WHEN a.deadline<=? THEN '作业即将截止' ELSE '作业待提交' END,coalesce(s.return_until,a.deadline)
+    const todos = db.prepare(`SELECT * FROM (SELECT 'assignments' AS section,a.id,a.title,CASE WHEN s.return_until IS NOT NULL THEN '退回修改'
+        WHEN a.deadline<=? THEN '作业即将截止' ELSE '作业待提交' END AS label,coalesce(s.return_until,a.deadline) AS due
       FROM assignments a LEFT JOIN assignment_submissions s ON s.assignment_id=a.id AND s.user_id=?
       WHERE a.course_id=? AND a.state='published' AND ((s.id IS NULL AND a.deadline>?) OR s.return_until>?)
       UNION ALL
-      SELECT 'assignments',a.id,a.title,'新成绩及教师反馈',NULL FROM assignments a
-      JOIN assignment_submissions s ON s.assignment_id=a.id AND s.user_id=?
-      WHERE a.course_id=? AND a.state='published' AND a.grades_open=1 AND s.graded_at IS NOT NULL
-        AND max(s.graded_at,coalesce(a.grades_opened_at,0))>=?
-      UNION ALL
       SELECT 'exams',e.id,e.title,CASE WHEN e.starts_at>? THEN '考试即将开始' ELSE '考试进行中' END,e.ends_at
       FROM exams e WHERE e.course_id=? AND (e.ends_at IS NULL OR e.ends_at>?)
-        AND (e.starts_at IS NULL OR e.starts_at<=?)
-        AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.user_id=? AND e.allow_retake=0)
-      UNION ALL
-      SELECT 'exams',e.id,e.title,'考试成绩已公布',NULL FROM exams e
-      WHERE e.course_id=? AND (e.mode='practice' OR (e.scores_open=1 AND e.ends_at<=?))
-        AND EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.user_id=? AND a.graded_at IS NOT NULL
-          AND max(a.graded_at,coalesce(e.scores_opened_at,0))>=?)
-      UNION ALL
-      SELECT 'announcements',a.id,a.title,'未读公告',NULL FROM announcements a
-      LEFT JOIN announcement_reads r ON r.announcement_id=a.id AND r.user_id=? WHERE a.course_id=? AND r.user_id IS NULL
-      UNION ALL
-      SELECT 'mistakes',m.id,json_extract(m.snapshot,'$.prompt'),'错题待巩固',NULL FROM mistakes m
-      WHERE m.course_id=? AND m.user_id=? AND m.streak<2 AND NOT EXISTS(
-        SELECT 1 FROM attempts a JOIN exams e ON e.id=a.exam_id WHERE a.id=m.last_attempt_id
-          AND e.mode='formal' AND (e.answers_open=0 OR e.ends_at>?))
-      ORDER BY due DESC LIMIT 100`)
-      .all(user, course, soon, user, course, now, now, user, course, recent, now, course, now, soon, user,
-        course, now, user, recent, user, course, course, user, now);
+        AND NOT EXISTS(SELECT 1 FROM attempts a WHERE a.exam_id=e.id AND a.user_id=?)
+      ) ORDER BY due IS NULL,due,id LIMIT 100`)
+      .all(soon, user, course, now, now, now, course, now, user);
     res.json({ todos });
   });
 }

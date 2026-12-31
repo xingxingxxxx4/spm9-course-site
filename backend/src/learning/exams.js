@@ -2,9 +2,9 @@ import { transaction } from '../db.js';
 import { audit, courseId, fail, field, found, integer, key, student, teacher } from './shared.js';
 
 const difficulties = ['easy', 'medium', 'hard'];
-const kinds = ['single', 'boolean', 'multiple', 'short'];
+const kinds = ['single', 'boolean', 'multiple', 'short', 'fill'];
 const rules = ['latest', 'highest'];
-const questionFields = 'q.id,q.kind,q.difficulty,q.prompt,q.choices,q.answer,q.explanation,q.chapter_id,c.title AS chapter_title';
+const questionFields = "q.id,CASE WHEN q.response_type='fill' THEN 'fill' ELSE q.kind END AS kind,q.difficulty,q.prompt,q.choices,q.answer,q.explanation,q.chapter_id,c.title AS chapter_title";
 const questionSource = 'questions q LEFT JOIN chapters c ON c.id=q.chapter_id';
 const attemptFields = 'a.id,a.submitted_at,a.score,a.objective_score,a.graded_at,a.automatic,a.previous_attempt_id';
 const attemptData = attemptFields + ',a.answers,a.marks';
@@ -15,6 +15,21 @@ const examLocked = 'EXISTS(SELECT 1 FROM exam_starts s WHERE s.exam_id=e.id UNIO
 const decode = (row) => ({ ...row, choices: JSON.parse(row.choices), answer: JSON.parse(row.answer) });
 const publicQuestion = ({ answer, explanation, ...publicFields }) => publicFields;
 const sameAnswer = (one, other) => one.length === other.length && one.every((value, index) => value === other[index]);
+const normalizeFill = (value) => value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('en-US');
+function fillAnswers(value, count, allowBlank = true) {
+  if (!Array.isArray(value) || value.length > count || value.some((item) => typeof item !== 'string' || item.length > 300)) {
+    throw fail(400, '填空题答案格式无效，每空最多300字。');
+  }
+  const result = Array.from({ length: count }, (_, index) => (value[index] ?? '').trim());
+  if (!allowBlank && result.some((item) => !item)) throw fail(400, '请填写每个空的答案。');
+  return result;
+}
+function fillGrade(answer, expected, cents = 100) {
+  const correct = expected.map((alternatives, index) => alternatives.some((text) => normalizeFill(text) === normalizeFill(answer[index] ?? '')));
+  const base = Math.floor(cents / expected.length);
+  const remainder = cents % expected.length;
+  return { correct: correct.every(Boolean), earned: correct.reduce((sum, yes, index) => sum + (yes ? base + (index < remainder ? 1 : 0) : 0), 0) };
+}
 const record = (value) => value && typeof value === 'object' && !Array.isArray(value);
 const status = (row) => !row ? 'unsubmitted' : row.score === null ? 'pending' : 'graded';
 const summary = (row) => ({ ...row, status: status(row) });
@@ -44,7 +59,16 @@ function questionInput(db, course, body) {
   }
   let choices = [];
   let answer;
-  if (kind === 'short') {
+  if (kind === 'fill') {
+    if (!Array.isArray(body.answer) || body.answer.length < 1 || body.answer.length > 10) throw fail(400, '填空题须设置1–10个空。');
+    answer = body.answer.map((value) => {
+      const alternatives = Array.isArray(value) ? value : [value];
+      if (alternatives.length < 1 || alternatives.length > 10) throw fail(400, '每空可设置1–10个可接受答案。');
+      const texts = alternatives.map((item) => field(item, '填空标准答案', 300));
+      return [...new Map(texts.map((item) => [normalizeFill(item), item])).values()];
+    });
+    choices = answer.map((_, index) => `第${index + 1}空`);
+  } else if (kind === 'short') {
     answer = field(body.answer, '参考答案', 2000);
   } else {
     if (kind !== 'boolean' && (!Array.isArray(body.choices) || body.choices.length < 2 || body.choices.length > 6)) {
@@ -55,8 +79,8 @@ function questionInput(db, course, body) {
     answer = choicesOf(body.answer, { kind, choices }, false);
     if (kind === 'multiple' && answer.length < 2) throw fail(400, '多选题至少需要两个正确选项。');
   }
-  return [kind, difficulty, field(body.prompt, '题干', 500), JSON.stringify(choices),
-    JSON.stringify(answer), field(body.explanation, '解析', 1000), chapterId ?? null];
+  return [kind === 'fill' ? 'short' : kind, difficulty, field(body.prompt, '题干', 500), JSON.stringify(choices),
+    JSON.stringify(answer), field(body.explanation, '解析', 1000), chapterId ?? null, kind === 'fill' ? 'fill' : 'standard'];
 }
 
 function chapterFilter(value) {
@@ -68,7 +92,13 @@ function chapterFilter(value) {
 
 function examInput(body) {
   const title = field(body?.title, '试卷标题', 100);
-  const { question_ids: ids, allow_retake: retake = false, score_rule: rule = 'latest' } = body;
+  const inline = body.questions;
+  if (inline !== undefined && (!Array.isArray(inline) || inline.length < 1 || inline.length > 30)) {
+    throw fail(400, '请手动添加 1–30 道题目。');
+  }
+  if (inline !== undefined && body.question_ids !== undefined) throw fail(400, '请使用一种出题方式。');
+  const { question_ids: selectedIds, allow_retake: retake = false, score_rule: rule = 'latest' } = body;
+  const ids = inline ? inline.map((_, i) => i + 1) : selectedIds;
   if (!Array.isArray(ids) || new Set(ids).size !== ids.length || ids.length < 1 || ids.length > 30) {
     throw fail(400, '请选择 1–30 道互不重复的题目。');
   }
@@ -83,11 +113,11 @@ function examInput(body) {
     throw fail(400, '正式考试须设置截止时间，且截止时间须晚于开始时间。');
   }
   const weights = ids.map((id) => {
-    const value = points[id] ?? 1;
+    const value = inline ? inline[id - 1]?.points : points[id] ?? 1;
     if (!cents(value, 0.01, 1000)) throw fail(400, '每题须为 0.01–1000 分，最多两位小数。');
     return Math.round(value * 100);
   });
-  return { title, ids, weights, retake: Number(retake), rule, mode, start, end, duration };
+  return { title, ids, weights, retake: Number(retake), rule, mode, start, end, duration, inline };
 }
 
 function answersFor(body, items, draft = false) {
@@ -95,6 +125,7 @@ function answersFor(body, items, draft = false) {
     throw fail(400, '答题数据无效。');
   }
   return items.map(({ position, question }) => {
+    if (question.kind === 'fill') return fillAnswers(body[position] ?? [], question.choices.length);
     if (question.kind !== 'short') return choicesOf(body[position] ?? [], question, true);
     const text = body[position] ?? '';
     if (typeof text !== 'string' || text.length > 4000) throw fail(400, '简答题答案须为 4000 字以内的文字。');
@@ -136,7 +167,7 @@ export function examStatistics(db, course) {
 }
 
 export function examRoutes(router, db) {
-  const questionById = db.prepare('SELECT ' + questionFields + ' FROM ' + questionSource + ' WHERE q.course_id=? AND q.id=?');
+  const questionById = db.prepare('SELECT ' + questionFields + ' FROM ' + questionSource + ' WHERE q.course_id=? AND q.id=? AND q.archived_at IS NULL');
   const exam = (req) => found(db.prepare('SELECT ' + examFields + ' FROM exams e WHERE e.course_id=? AND e.id=?')
     .get(courseId(req), req.params.id), '试卷');
   const locked = db.prepare('SELECT ' + examLocked + ' AS value FROM exams e WHERE e.id=?');
@@ -150,8 +181,14 @@ export function examRoutes(router, db) {
       .all(id).map(({ snapshot, ...item }) => ({ ...item, question: JSON.parse(snapshot) }));
   }
 
-  function saveItems(course, examId, { ids, weights, mode }) {
-    const questions = ids.map((id) => decode(found(questionById.get(course,
+  function saveItems(course, examId, { ids, weights, mode, inline }) {
+    const questions = inline ? inline.map((question) => {
+      const values = questionInput(db, course, { ...question, difficulty: question?.difficulty ?? 'medium',
+        explanation: typeof question?.explanation === 'string' && question.explanation.trim() ? question.explanation : '暂无解析。' });
+      const { id } = db.prepare(`INSERT INTO questions(course_id,kind,difficulty,prompt,choices,answer,explanation,chapter_id,response_type,bank_visible)
+        VALUES (?,?,?,?,?,?,?,?,?,0) RETURNING id`).get(course, ...values);
+      return decode(questionById.get(course, id));
+    }) : ids.map((id) => decode(found(questionById.get(course,
       integer(id, '题目编号', 1, Number.MAX_SAFE_INTEGER)), '题目')));
     db.prepare('DELETE FROM exam_items WHERE exam_id=?').run(examId);
     const insert = db.prepare('INSERT INTO exam_items(exam_id,position,question_id,snapshot,points) VALUES (?,?,?,?,?)');
@@ -185,32 +222,31 @@ export function examRoutes(router, db) {
     if (difficulty && !difficulties.includes(difficulty)) throw fail(400, '难度筛选条件无效。');
     const chapter = chapterFilter(req.query.chapter_id);
     const rows = db.prepare(`SELECT ${questionFields} FROM ${questionSource}
-      WHERE q.course_id=? AND (?='' OR q.difficulty=?) AND (? IS NULL OR coalesce(q.chapter_id,0)=?) ORDER BY q.id DESC`)
+      WHERE q.course_id=? AND q.archived_at IS NULL AND q.bank_visible=1
+      AND (?='' OR q.difficulty=?) AND (? IS NULL OR coalesce(q.chapter_id,0)=?) ORDER BY q.id DESC`)
       .all(courseId(req), difficulty, difficulty, chapter, chapter);
     res.json({ questions: rows.map(decode) });
   });
   router.post('/questions', teacher, (req, res) => {
     const request = key(req);
     const course = courseId(req);
-    const result = transaction(db, () => db.prepare(`INSERT INTO questions(course_id,kind,difficulty,prompt,choices,answer,explanation,chapter_id,request_key)
-      VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT(course_id,request_key) DO NOTHING RETURNING id`)
+    const result = transaction(db, () => db.prepare(`INSERT INTO questions(course_id,kind,difficulty,prompt,choices,answer,explanation,chapter_id,response_type,request_key)
+      VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(course_id,request_key) DO NOTHING RETURNING id`)
       .get(course, ...questionInput(db, course, req.body), request));
     res.status(result ? 201 : 200).json(result ?? db.prepare('SELECT id FROM questions WHERE course_id=? AND request_key=?').get(course, request));
   });
   router.put('/questions/:id', teacher, (req, res) => {
     const course = courseId(req);
-    const result = transaction(db, () => db.prepare(`UPDATE questions SET kind=?,difficulty=?,prompt=?,choices=?,answer=?,explanation=?,chapter_id=?
-      WHERE course_id=? AND id=?`).run(...questionInput(db, course, req.body), course, req.params.id));
+    const result = transaction(db, () => db.prepare(`UPDATE questions SET kind=?,difficulty=?,prompt=?,choices=?,answer=?,explanation=?,chapter_id=?,response_type=?
+      WHERE course_id=? AND id=? AND archived_at IS NULL`).run(...questionInput(db, course, req.body), course, req.params.id));
     if (!result.changes) throw fail(404, '题目不存在。');
     res.sendStatus(204);
   });
   router.delete('/questions/:id', teacher, (req, res) => {
     transaction(db, () => {
       const question = found(questionById.get(courseId(req), req.params.id), '题目');
-      if (db.prepare('SELECT 1 FROM exam_items WHERE question_id=? LIMIT 1').get(question.id)) {
-        throw fail(409, '题目已被试卷使用，无法删除。');
-      }
-      db.prepare('DELETE FROM questions WHERE id=?').run(question.id);
+      db.prepare('UPDATE questions SET archived_at=? WHERE id=?').run(Date.now(), question.id);
+      audit(db, courseId(req), req.user.id, 'question.remove', question.id);
     });
     res.sendStatus(204);
   });
@@ -223,6 +259,37 @@ export function examRoutes(router, db) {
       ...row, allow_retake: Boolean(row.allow_retake), locked: Boolean(row.locked), phase: examPhase(row),
     }));
     res.json({ exams });
+  });
+  router.get('/exams/:id/statistics', teacher, (req, res) => {
+    settleExpired();
+    const paper = exam(req);
+    const rows = db.prepare(`WITH ranked AS (
+      SELECT a.*,count(*) OVER(PARTITION BY user_id) AS attempt_count,
+        sum(CASE WHEN score IS NULL THEN 1 ELSE 0 END) OVER(PARTITION BY user_id) AS pending_count,
+        row_number() OVER(PARTITION BY user_id ORDER BY CASE WHEN ?='highest' THEN score END DESC,id DESC) AS rank
+      FROM attempts a WHERE exam_id=?
+    ) SELECT u.id AS user_id,u.username,coalesce(nullif(m.real_name,''),u.name) AS name,
+      m.student_no,m.class_name,m.active,r.id AS attempt_id,r.score,r.submitted_at,
+      coalesce(r.attempt_count,0) AS attempt_count,coalesce(r.pending_count,0) AS pending_count
+      FROM memberships m JOIN users u ON u.id=m.user_id
+      LEFT JOIN ranked r ON r.user_id=u.id AND r.rank=1
+      WHERE m.course_id=? AND u.role='student' AND (m.active=1 OR r.id IS NOT NULL)
+      ORDER BY r.score IS NULL,r.score DESC,u.username`).all(paper.score_rule,paper.id,courseId(req))
+      .map((row) => ({ ...row, status: !row.attempt_id ? 'unsubmitted' : row.score === null ? 'pending' : 'graded' }));
+    const scores = rows.filter((row) => row.status === 'graded').map((row) => row.score);
+    const distribution = [[0,60],[60,70],[70,80],[80,90],[90,100]].map(([lower,upper], index) => ({
+      label: index === 0 ? '<60%' : index === 4 ? '90%–100%' : `${lower}%–<${upper}%`,
+      lower: paper.max_score*lower/100, upper: paper.max_score*upper/100,
+      count: scores.filter((score) => score*100/paper.max_score >= lower && (index===4 ? score<=paper.max_score : score*100/paper.max_score<upper)).length,
+    }));
+    const summary = { enrolled: rows.length, submitted: rows.filter((row) => row.attempt_id).length,
+      graded: scores.length, pending: rows.filter((row) => row.status==='pending').length,
+      missing: rows.filter((row) => row.status==='unsubmitted').length,
+      attempts: rows.reduce((sum,row) => sum+row.attempt_count,0),
+      highest: scores.length ? Math.max(...scores) : null, lowest: scores.length ? Math.min(...scores) : null,
+      average: scores.length ? Math.round(scores.reduce((a,b)=>a+b,0)/scores.length*100)/100 : null,
+      pass_rate: scores.length ? Math.round(scores.filter((score)=>score>=paper.max_score*0.6).length/scores.length*10000)/100 : null };
+    res.json({ exam: { ...paper, allow_retake: Boolean(paper.allow_retake) }, summary, distribution, students: rows });
   });
   router.post('/exams', teacher, (req, res) => {
     const input = examInput(req.body);
@@ -346,6 +413,11 @@ export function examRoutes(router, db) {
     const errors = [];
     items.forEach(({ question, points }, index) => {
       if (question.kind === 'short') needsGrading = true;
+      else if (question.kind === 'fill') {
+        const graded = fillGrade(answers[index], question.answer, Math.round(points * 100));
+        score += graded.earned;
+        if (!graded.correct) errors.push({ question, answer: answers[index] });
+      }
       else if (sameAnswer(answers[index], question.answer)) score += Math.round(points * 100);
       else errors.push({ question, answer: answers[index] });
     });
@@ -499,8 +571,8 @@ export function examRoutes(router, db) {
       const prior = db.prepare('SELECT result FROM mistake_practice WHERE mistake_id=? AND request_key=?').get(row.id, request);
       if (prior) return JSON.parse(prior.result);
       const question = JSON.parse(row.snapshot);
-      const answer = choicesOf(req.body?.answer, question, false);
-      const correct = sameAnswer(answer, question.answer);
+      const answer = question.kind === 'fill' ? fillAnswers(req.body?.answer, question.choices.length, false) : choicesOf(req.body?.answer, question, false);
+      const correct = question.kind === 'fill' ? fillGrade(answer, question.answer).correct : sameAnswer(answer, question.answer);
       const streak = correct ? Math.min(2, row.streak + 1) : 0;
       const feedback = { correct, streak, answer: question.answer, explanation: question.explanation };
       db.prepare('UPDATE mistakes SET streak=?,updated_at=? WHERE id=?').run(streak, Date.now(), row.id);

@@ -121,7 +121,7 @@ test('作业草稿、版本保护、退回、公布、成绩导出与真实待�
   const announcement = await json(learning + '/announcements', 201, instructor, 'POST', { title: '课堂提醒', body: '准备验收。' });
   let todos = (await json(learning + '/todos', 200, student)).todos;
   assert.ok(todos.some((row) => row.section === 'assignments' && row.id === id && row.label === '作业即将截止'));
-  assert.ok(todos.some((row) => row.section === 'announcements' && row.id === announcement.id));
+  assert.ok(todos.every((row) => ['assignments', 'exams'].includes(row.section)));
   await request(learning + '/announcements/' + announcement.id + '/read', 204, student, 'PUT');
   await request(path + '/submission', 204, student, 'PUT', { body: '首次提交' });
   const first = (await json(path, 200, instructor)).submissions[0];
@@ -138,7 +138,7 @@ test('作业草稿、版本保护、退回、公布、成绩导出与真实待�
   await request(path, 204, instructor, 'PUT', { grades_open: true });
   assert.equal((await json(path, 200, student)).submissions[0].score, 0);
   todos = (await json(learning + '/todos', 200, student)).todos;
-  assert.ok(todos.some((row) => row.section === 'assignments' && row.id === id && row.label === '新成绩及教师反馈'));
+  assert.ok(!todos.some((row) => row.section === 'assignments' && row.id === id));
   assert.ok(!todos.some((row) => row.section === 'announcements'));
   await request(learning + '/grades/course.csv', 403, student);
   const exportResponse = await request(learning + '/grades/course.csv', 200, instructor);

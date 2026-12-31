@@ -1,4 +1,5 @@
 <script setup>
+import RefreshButton from './RefreshButton.vue';
 import { nextTick, onMounted, ref } from 'vue';
 import { api } from '../api.js';
 import { displayAnswer } from './examPresentation.js';
@@ -74,8 +75,8 @@ function practice() {
 <template>
   <section class="module">
     <header class="section-heading"><h2 ref="mainHeading" tabindex="-1">错题本</h2>
-      <button v-if="viewing || practicing" class="outline" :disabled="busy" @click="backToList">返回列表</button>
-      <button v-else class="outline" :disabled="busy" @click="run('load', load)">刷新列表</button>
+      <button v-if="viewing || practicing" class="text-button" :disabled="busy" @click="backToList">返回列表</button>
+      <RefreshButton v-else :disabled="busy" @click="run('load', load)" label="刷新列表" />
     </header>
     <Feedback v-bind="{ pending, error, notice }" />
     <template v-if="!viewing && !practicing">
@@ -87,13 +88,12 @@ function practice() {
       <p v-if="rows && !rows.length" class="empty">{{ filter ? '此分类暂无错题' : '暂无错题' }}</p>
       <ul v-if="rows?.length" class="module-list">
         <li v-for="item in rows" :key="item.id" class="module-row mistake-row">
-          <div><h3>{{ item.question.prompt }}</h3>
-            <p>{{ item.chapter_title || '未归类' }} · {{ typeLabel[item.question.kind] }} · 考试答错 {{ item.error_count }} 次</p>
-            <p>{{ stateLabel(item.streak) }} · 连续答对 {{ item.streak }} / 2 次</p>
+          <div class="mistake-content"><div class="mistake-meta"><span>{{ typeLabel[item.question.kind] }}</span><span>{{ item.chapter_title || '未归类' }}</span></div><h3>{{ item.question.prompt }}</h3>
+            <div class="mistake-progress"><span class="mistake-state" :class="{ mastered: item.streak === 2 }">{{ stateLabel(item.streak) }}</span><span>答错 {{ item.error_count }} 次</span><span>连续答对 {{ item.streak }} / 2 次</span></div>
           </div>
-          <div class="button-row">
-            <button class="outline" :disabled="busy" @click="showDetail(item)">查看详情</button>
-            <button class="outline" :disabled="busy" @click="startPractice(item)">重练</button>
+          <div class="button-row mistake-actions">
+            <button class="text-button" :disabled="busy" @click="showDetail(item)">查看详情</button>
+            <button class="primary" :disabled="busy" @click="startPractice(item)">重练</button>
           </div>
         </li>
       </ul>
@@ -123,7 +123,17 @@ function practice() {
 </template>
 
 <style scoped>
+.mistake-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 24px; align-items: center; padding: 20px 24px; }
+.mistake-content { min-width: 0; }
+.mistake-content h3 { font-size: 16px; font-weight: 600; line-height: 1.85; margin: 10px 0 14px; overflow-wrap: anywhere; }
+.mistake-meta, .mistake-progress { display: flex; gap: 10px 16px; flex-wrap: wrap; align-items: center; color: var(--muted); font-size: 12px; }
+.mistake-meta > span:first-child { color: var(--blue); background: var(--blue-wash); padding: 2px 8px; border-radius: 3px; }
+.mistake-state { color: #98622e; background: #fcf3e7; padding: 3px 8px; border-radius: 3px; }
+.mistake-state.mastered { color: #26724d; background: #edf7f0; }
+.mistake-actions { display: flex; flex-wrap: nowrap; gap: 8px; }
+.mistake-actions button { min-height: 36px; white-space: nowrap; font-size: 13px; padding: 6px 14px; font-weight: 500; }
 @media (max-width: 500px) {
-  .mistake-row { display: grid; }
+  .mistake-row { grid-template-columns: minmax(0,1fr); padding: 16px; gap: 16px; }
+  .mistake-actions { justify-content: flex-end; }
 }
 </style>

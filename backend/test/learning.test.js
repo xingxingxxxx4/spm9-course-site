@@ -10,7 +10,7 @@ test('作业截止与批改锁定、固定试卷、错题状态与课程互动',
   const db = new DatabaseSync(':memory:');
   db.exec(readFileSync(new URL('../migrations/001.sql', import.meta.url), 'utf8'));
   await seed(db);
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 9);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 13);
   const server = createApp(db).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => {

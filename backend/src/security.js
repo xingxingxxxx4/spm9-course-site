@@ -5,6 +5,8 @@ const derive = promisify(scrypt);
 export const LOCAL_DEMO_PASSWORD = '12345678';
 export const digest = (value) => createHash('sha256').update(value).digest('hex');
 export const passwordValid = (value) => typeof value === 'string' && value.length >= 8 && value.length <= 128;
+// Existing local demonstration accounts may use the six-character initial password.
+export const loginPasswordValid = (value) => typeof value === 'string' && value.length >= 6 && value.length <= 128;
 export const usernameValid = (value) => typeof value === 'string' && /^[a-z0-9_]{3,32}$/.test(value);
 const dummyHash = '0'.repeat(32) + ':' + '0'.repeat(128);
 

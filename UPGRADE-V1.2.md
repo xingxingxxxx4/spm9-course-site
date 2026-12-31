@@ -1,5 +1,7 @@
 # SPM-9 阶段零与阶段一交付
 
+> 历史阶段记录：以下环境、数据结构、测试数量和界面描述仅对应当时版本。当前行为见 [README](README.md)、[当前变更](UPGRADE-CURRENT.md) 和 [测试说明](docs/TESTING.md)。
+
 ## 升级和回退
 
 工作副本没有 Git 元数据。原数据库保留在 `backend/data/`；本轮只在隔离副本与测试库验证迁移。变更前的两份备份位于 `backend/artifacts/baseline-20261214-140956/`，保管时应按教学数据设定访问权限。课件、头像和作业附件均为 SQLite BLOB，随数据库一并备份。

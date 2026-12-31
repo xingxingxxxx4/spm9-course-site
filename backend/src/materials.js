@@ -2,7 +2,8 @@ import CFB from 'cfb';
 import yauzl from 'yauzl';
 import { extname } from 'node:path';
 
-export const FILE_LIMIT = 10 * 1024 * 1024;
+export const FILE_LIMIT = 50 * 1024 * 1024;
+export const ASSIGNMENT_FILE_LIMIT = 10 * 1024 * 1024;
 export const mediaTypes = {
   pdf: 'application/pdf',
   ppt: 'application/vnd.ms-powerpoint',

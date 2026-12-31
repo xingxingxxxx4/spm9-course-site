@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { runExamClock } from './learning/exam-clock.js';
 import { openDatabase } from './db.js';
 import { seed } from './init.js';
+import { enrichCourse } from './course-pack.js';
 
 if (process.env.NODE_ENV === 'production') throw new Error('本地演示命令需要开发环境。');
 const dist = new URL('../../frontend/dist/', import.meta.url);
@@ -19,6 +20,8 @@ await seed(db, {
   password: process.env.COURSE_TEACHER_PASSWORD,
   invite: process.env.COURSE_INVITE,
 });
+const pack = await enrichCourse(db);
+if (pack.imported) console.log(`课程资料已准备：${pack.chapters}个章节，新增${pack.students}个学生账号。作业和考试由教师发布。`);
 const app = createApp(db, { webRoot: fileURLToPath(dist), origins: [origin] });
 const server = app.listen(port, host, () => {
   console.log('课程网站 ' + origin);

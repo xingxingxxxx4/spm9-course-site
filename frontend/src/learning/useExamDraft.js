@@ -3,7 +3,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 function sameAnswers(left, right) {
   const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
   const normalized = (answer) => Array.isArray(answer)
-    ? answer.length ? JSON.stringify([...answer].sort()) : ''
+    ? answer.length ? JSON.stringify(answer.every((value) => typeof value === 'number') ? [...answer].sort() : answer) : ''
     : answer ?? '';
   return [...keys].every((key) => normalized(left[key]) === normalized(right[key]));
 }

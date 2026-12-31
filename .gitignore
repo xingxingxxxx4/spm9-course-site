@@ -22,3 +22,6 @@ uploads/
 backups/
 test-results/
 playwright-report/
+
+# Local IDE settings
+.idea/

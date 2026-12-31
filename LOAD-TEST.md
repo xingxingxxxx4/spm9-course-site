@@ -1,5 +1,7 @@
 # V1.3 班级规模压测
 
+> 历史阶段记录：以下环境、数据结构、测试数量和界面描述仅对应当时版本。当前行为见 [README](README.md)、[当前变更](UPGRADE-CURRENT.md) 和 [测试说明](docs/TESTING.md)。
+
 在项目根目录使用本次验证的 Node.js 24.22.3 运行以下命令。
 
     node backend/test-tools/classroom-load.js 10 30 60 80

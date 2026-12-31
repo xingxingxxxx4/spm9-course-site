@@ -193,6 +193,6 @@ test('迁移执行一部分后失败会回滚数据库版本与已执行变更',
   assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name='exam_starts'").get(), undefined);
   db.exec('DROP TABLE exam_drafts');
   migrate(db);
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 9);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 13);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
 });

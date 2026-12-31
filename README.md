@@ -1,95 +1,118 @@
 # 《项目过程管理》课程学习网站
 
-SPM-9 课程网站提供中文教师端与学生端。演示环境下学生注册后自动加入《项目过程管理》课程，可学习章节、提交作业、参加考试和复习错题。教师可维护课程、批改作业与简答题、发布公告和查看课程统计。师生均可更新个人资料并参与课程讨论。
-
-课件支持在线预览 PDF 及下载 PDF、PPT、PPTX、DOC、DOCX。学习进度按当前课程的已完成章节数除以总章节数计算，以整数百分比显示。
+面向教师和学生的课程教学网站，使用 Vue 3、Vite、Express 和 SQLite。覆盖章节学习、课件预览、作业、在线考试、错题复习、课程讨论、公告和成绩统计。
 
 ## 本地启动
 
-Windows 可双击项目根目录的 [start-demo.cmd](start-demo.cmd)。启动后会用默认浏览器打开演示站，数据保存在 backend/data/local-demo.sqlite。关闭启动窗口即停止网站。
-
-在 `course-site` 目录运行。推荐 Node.js 24 LTS（最低 24.12）及随附的 npm。Windows PowerShell 如限制脚本执行，可将下文的 `npm` 写为 `npm.cmd`。
+需要 Node.js 24.12 或更高版本、npm。以下命令在项目根目录执行；Windows PowerShell 可使用 `npm.cmd`。
 
 ```powershell
-npm --prefix backend ci
-npm --prefix frontend ci
-npm --prefix frontend run build
-npm --prefix backend run local
+npm.cmd --prefix backend ci
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
 ```
 
-打开 [本地课程首页](http://127.0.0.1:5173)。首次启动会在 `backend/data/course.sqlite` 建立课程、教师账号、三个示例章节及两页 PDF 讲义。已有数据库时会自动迁移并保留既有记录。建议在升级前使用下文的备份命令留存一份副本。
+安装并构建后，Windows 双击 [start-demo.cmd](start-demo.cmd)，打开 [本地网站](http://127.0.0.1:5173)。关闭启动窗口可停止服务。脚本使用 `backend/data/local-demo.sqlite`；以后修改前端时，需要重新执行前端构建。
 
-本地演示默认教师账号为 `teacher`，密码为 `12345678`，仅在新建数据库时写入。正式环境初始化需要独立的强密码。可以将 `backend/.env.example` 复制为 `backend/.env`，配置新库的教师账号与密码。要用独立资料演示，在启动前将 `COURSE_DB` 指向一个新的数据库文件。端口冲突时可设置 `COURSE_LOCAL_PORT`。
-
-### 开发模式
-
-需要修改前端时，先执行 `npm --prefix backend run init`，再分别运行 `npm --prefix backend start` 和 `npm --prefix frontend run dev`。默认 API 监听 `127.0.0.1:3100`，Vite 通过同源 `/api/` 转发。预置课程初始化后，[API 健康检查](http://127.0.0.1:3100/api/health) 返回 `200`。
-
-## 演示步骤
-
-| 周报模块 | 可验收流程 |
-| --- | --- |
-| 1.1 基础信息管理 | 用预置账号登录教师端。退出后注册学生账号并直接进入课程。在「个人资料」修改姓名、上传头像，输入原密码后更新密码。用学生账号查看和学习课程，教师可新增、编辑和删除章节。 |
-| 1.2 课程学习 | 展开章节阅读正文。教师上传课件，学生预览 PDF 或下载原文件。支持 PDF、PPT、PPTX、DOC、DOCX，单文件最多 10 MB。学生点击「标记完成」，刷新后核对进度。无章节时显示「暂无章节」。 |
-| 1.3 课程考核 | 教师发布有截止时间的作业，学生提交文字和／或 PDF、DOC、DOCX、TXT 附件（最多 10 MB）。截止前且未批改时可重交。教师核对提交、未提交和批改人数，评分后学生可查看成绩及评语。教师在「题库」添加客观题和简答题，发布固定试卷并选择是否允许重考，以及取最高分或最新一次成绩。学生开始答题后锁定试卷。交卷后系统判客观题，教师批阅简答题，学生查看解析和各次成绩，教师可查看考试统计。 |
-| 1.4 个性化学习 | 考试中答错或留空的客观题进入「错题本」。查看章节分类、考试作答、解析及累积错误次数。连续答对两次后状态变为「已掌握」，重练答错或后续考试复错会重新进入「待巩固」。重练独立于考试计分。 |
-| 1.5 课程互动 | 教师发布、编辑和删除公告，学生查看所在课程的公告。师生在「课程讨论」发帖、评论、回复及点赞，刷新后保留状态。用户可删除自己的内容，课程教师可处理该课程的违规内容。 |
-
-考试支持两位小数分值、开始与截止时间、单次时长和正式模式。限时答卷以服务器截止前接受的答案结算。正式考试截止后，教师可以分别公布成绩和解析。历史试卷沿用每题 1 分和练习模式。作业支持草稿、延期、退回修改和统一公布。课程统计提供作业、考试和课程成绩 CSV；汇总仅列各项成绩。TXT 附件支持 UTF-8 和带字节序标记的 UTF-16。
-
-正式环境使用课程邀请码和资料核验。教师可在「课程成员」粘贴学号、真实姓名和班级三列导入名单，再审核学生账号并开通课程。教师发起密码重置后，通过单独渠道把 30 分钟有效的一次性凭证交给该学生。
-
-[V1.2 业务规则](UPGRADE-V1.2.md) · [V1.3 工程加固](UPGRADE-V1.3.md)
-
-### 导入课程演示内容
-
-在独立数据库中运行初始化和导入。导入使用项目上一级目录中的三份原始 PPT，为三个章节配套课件，并增加立项专题作业与单元测验。导入支持重复运行。也可以在 `import-demo --` 后传入课件目录。
+也可手动启动，并显式选择同一数据库：
 
 ```powershell
-$env:COURSE_DB = Join-Path (Get-Location) 'backend/data/spm9-preview.sqlite'
-npm --prefix backend run init
-npm --prefix backend run import-demo
-npm --prefix backend run local
+$env:COURSE_DB = Join-Path (Get-Location) 'backend/data/local-demo.sqlite'
+npm.cmd --prefix backend run local
 ```
 
-## 验收与复现
+**数据库路径必须保持一致。** 不设置 `COURSE_DB` 时，`local`、`init`、`enrich`、`showcase` 和备份命令默认使用 `backend/data/course.sqlite`，与双击脚本使用的数据库不同。`COURSE_LOCAL_PORT` 可修改本地端口，默认 5173。
+
+首次运行 `local` 自动迁移数据库并导入 14 章、14 份 PPT 及 PDF 预览、20 个学生账号。**新库不自动生成题库、作业、考试或学生答题记录。** 教师可以直接出题，或按下节显式导入演示活动。已有账号密码和已完成的导入不会因重启而重置。
+
+| 角色 | 新库账号 | 初始密码 |
+| --- | --- | --- |
+| 教师 | `teacher` | `12345678` |
+| 学生 | `student01`–`student20` | `123456` |
+
+这些是本地演示凭证；正式部署应使用独立数据库和自定义初始化密码。详见 [课程使用说明](COURSE-PACK.md)。
+
+## 导入可选演示活动
+
+在已运行过 `local` 或 `enrich` 的数据库中执行：
 
 ```powershell
-npm --prefix backend test
-npm --prefix backend run build
-npm --prefix frontend run build
-python -m pip install playwright
-python test/browser.py
+$env:COURSE_DB = Join-Path (Get-Location) 'backend/data/local-demo.sqlite'
+npm.cmd --prefix backend run showcase
 ```
 
-API 测试使用临时 SQLite，覆盖旧库迁移、课程与角色权限、用户资料、资源上传、作业截止和批改锁定、试卷评分与历史、错题复习、交流和备份恢复。浏览器测试需要安装 Google Chrome，通过独立测试库在 1440×1000 和 390×844 两种尺寸走教师与学生流程。手机尺寸测试附加网络限速和 150 毫秒延迟。测试截图位于 `artifacts/`。
+导入 6 项作业、5 场考试、32 道原创试题、30 份作业提交和 33 份考试答卷。包含草稿、未提交、退回修改、已批改、待批阅、重考历史、成绩公布及错题状态，便于查看多数功能。记录为虚构演示数据，不是实际学生成绩或教材原题；相同教学包重复执行不会追加数据。日期按首次导入时间设置，之后不会随重启滚动更新。
 
-故障隔离场景启动两个独立 API 进程和两份数据库。停止本站 API 后，本站静态首页继续可达并提示网络异常，第二个 API 的健康检查仍返回 200。测试使用本地进程，正式域名、证书和反代上线后再进行现场检查。
+`student01` 可查看补交和重考历史；`student03` 有待批阅答卷；`student02` 有已掌握错题；`student20` 没有预置答题记录，可完整体验提交流程。导入前建议按 [备份恢复说明](BACKUP-RESTORE.md) 备份。
 
-## 架构与部署
+## 当前功能
 
-| 边界 | 本站实现 |
-| --- | --- |
-| Web | Vue 3 和 Vite，通过 HTTP 访问同源 `/api/`。静态产物为 `frontend/dist/`。PDF 预览组件和 worker 首次打开预览时加载。 |
-| API | Express 独立进程，构建产物为 `backend/dist/`。运行时环境变量由本站部署配置注入。 |
-| 数据 | SQLite 使用单独文件，迁移位于 `backend/migrations/`。课件与业务数据一起备份。SQLite 无网络连接账号，用操作系统上的独立服务账号和数据目录权限隔离访问。 |
-| 会话 | 密码按账号使用随机盐进行 scrypt 哈希。会话令牌随机生成，数据库只保存令牌摘要。正式环境使用本站的 host-only `__Host-course_session`，设置 HttpOnly、Secure 和 SameSite。 |
-| 网关 | 在本站 HTTPS 域名托管前端，`/api/` 代理到本站独立 API。示例配置见 [Caddyfile](deploy/Caddyfile)。本期没有跨站业务调用。 |
+| 模块 | 教师端 | 学生端 |
+| --- | --- | --- |
+| 课程资料 | 维护章节与课件 | 独立“课程资料”导航，目录、搜索、学习状态筛选、完成进度 |
+| 课件 | 上传 PDF、PPT、PPTX、DOC、DOCX，单文件最多 50 MiB | PDF 及已关联预览的 PPT 连续滚动阅读，缩放、下载原文件 |
+| 作业 | 发布或存草稿、延期、退回、评分、公布成绩，按全部／未批改／已批改筛选提交 | 文字及附件提交、按业务规则重交或补交、查看评语和成绩 |
+| 考试 | 直接添加单选、多选、判断、填空、简答；每题自定义分值、时间、重考及计分规则 | 自动保存草稿、限时交卷、历史答卷与已公布解析 |
+| 统计 | 单场考试最高／最低／平均分、及格率、分数段图、每人成绩与状态；作业和考试 CSV 导出 | 查看本人已公布成绩 |
+| 错题 | — | 分类、累计错误次数、详情、重练与掌握状态 |
+| 互动 | 公告发布／编辑／删除、讨论内容管理 | 查看公告、发帖、评论、回复、点赞和取消点赞 |
+| 账号与成员 | 名单导入、成员搜索和分页、课程访问开关、密码重置 | 注册、个人资料、头像和密码修改 |
 
-### 构建、发布和回滚
+- 作业附件支持 PDF、DOC、DOCX、TXT，最多 10 MiB。普通重交需在截止前且未批改；退回修改按单独补交期限执行。
+- 每题 0.01–1000 分，最多两位小数。客观题自动评分，简答题由教师批阅；填空题支持多空、可接受答案及部分得分。
+- 正式考试到期自动结算，教师独立公布成绩和解析。学生开始作答后，试卷内容锁定。
+- 学习待办仅显示未完成且尚未截止的作业、考试，以及有效补交期内的退回作业。已交卷考试即使允许重考也不再列入；成绩通知、章节、公告和错题不进入待办。
+- 考试统计按最高分或最新一次规则采用成绩，区分缺考、待批阅与真实零分。缺考、待批阅不按零分计算平均分。
 
-1. 用上述命令分别构建 Web 和 API。将前端产物与 API 产物分别部署到各自的版本目录，例如 `web/releases/<版本>` 和 `api/releases/<版本>`。在 API 版本目录执行 `npm ci --omit=dev`。
-2. 使用独立的系统服务账号启动 API，设置 `NODE_ENV=production`、本站的 `COURSE_ORIGIN=https://实际域名`、绝对路径 `COURSE_DB`，及合适的 `COURSE_HOST` 与 `COURSE_PORT`。同宿主机网关部署时保持 API 绑定回环地址。数据库和备份目录应仅由服务账号和运维访问。使用独立于演示库的数据库。首次初始化时注入自定义的 `COURSE_TEACHER_PASSWORD` 与 `COURSE_INVITE`（均至少 12 字符），执行 `npm run init` 后移除这两项初始化环境变量。正式初始化只建立课程和教师账号。
-3. 启动 API，修改网关示例中的域名、前端目录和反代地址。将域名解析至网关，启用 TLS，并通过 HTTPS 检查 `/api/health`、登录及课件预览。网关和 API 日志分别用于定位请求失败与后台错误。应用日志不包含登录内容和会话令牌。
-4. 单独回滚前端时，将网关静态根目录的 `current` 链接切回上一个版本。单独回滚 API 时，将服务指向上一版本并重启。部署涉及迁移时先备份，并检查旧版兼容性。需要回退数据库时按下节恢复，备份时刻之后的写入需要单独处理。
+课程资料依据提供的 14 份 PPT 编排，与《软件项目管理案例教程》第 5 版的课程主题配套。仓库包含原始课件及 PDF 预览，启动不依赖某台电脑的下载目录。后续上传 PPT 不会自动转换，需要提供关联 PDF；其余 Office 文件可下载。
 
-### 备份与恢复演练
+## 开发与验收
 
-从项目根目录执行以下命令，目标应为新文件。备份使用 SQLite 备份 API，课件、作业附件和头像随数据库保存。使用受 WAL-reset 缺陷影响的 SQLite 运行时，若旧库仍处于 WAL 模式，先关闭使用同一数据库的服务，再升级，或在维护窗口备份。
+开发时在两个终端分别启动 API 和 Vite。`init` 只创建最小课程和教师；需要章节、课件及学生账号时再执行 `enrich`。
 
 ```powershell
-npm --prefix backend run backup -- data/course-backup.sqlite
-npm --prefix backend run restore -- data/course-backup.sqlite data/course-restored.sqlite
+npm.cmd --prefix backend run init
+npm.cmd --prefix backend run enrich
+npm.cmd --prefix backend start
+# 另一个终端
+npm.cmd --prefix frontend run dev
 ```
 
-恢复命令会先用配套清单校验备份，再写入全新的数据库文件。将该文件指定为 `COURSE_DB`，并用另一个端口启动恢复实例。核验通过后，在维护窗口停掉原 API、切换服务的数据库路径并重启。保留原数据库用于回退。操作与演练细节见 [备份恢复说明](BACKUP-RESTORE.md)。
+API 默认监听 `127.0.0.1:3100`，Vite 将 `/api/` 代理至 API。环境变量示例见 [backend/.env.example](backend/.env.example)。请确保各终端使用同一 `COURSE_DB`。
+
+```powershell
+npm.cmd --prefix backend test
+npm.cmd --prefix backend run build
+npm.cmd --prefix frontend run build
+```
+
+当前后端 26 项测试覆盖角色和课程权限、上传、迁移、五种题型、草稿、批阅、自动交卷、错题、待办、统计与备份恢复。最新浏览器验收步骤见 [测试说明](docs/TESTING.md)，使用隔离数据库，不修改本地教学数据。
+
+## 项目结构
+
+```text
+backend/src/                 API、初始化、业务规则和数据导入
+backend/migrations/          SQLite 迁移，当前至 013
+backend/fixtures/course-slides/  14 份 PPT 与 previews/*.pdf
+backend/test/                API 和业务回归测试
+frontend/src/               Vue 页面与组件
+frontend/dist/              前端构建产物，不提交
+backend/data/               本地数据库，不提交
+test/course-pack-browser.cjs 当前界面的浏览器验收
+deploy/Caddyfile            HTTPS 反向代理配置示例
+```
+
+密码以带随机盐的 scrypt 摘要保存；会话使用 HttpOnly Cookie。SQLite 同时保存课件、附件和头像。数据库、备份、日志、依赖、构建产物和 IDE 配置不进入版本库。
+
+## 部署与其他文档
+
+生产环境使用独立服务账号、持久化数据库目录和 HTTPS 反向代理。构建 API 与前端后，分别部署 `backend/dist/` 和 `frontend/dist/`；API 产物目录执行 `npm ci --omit=dev`。配置 `NODE_ENV=production`、`COURSE_ORIGIN=https://实际域名`、绝对路径 `COURSE_DB` 以及 API 的 `COURSE_HOST`、`COURSE_PORT`。首次初始化设置自定义 `COURSE_TEACHER_PASSWORD` 和 `COURSE_INVITE`（均至少 12 字符），执行 `init` 后移除初始化凭证。正式初始化不自动导入演示学生和活动。
+
+网关示例见 [Caddyfile](deploy/Caddyfile)。正式 HTTPS、代理配置、真实师生试用和完整考试时长下的容量仍需在目标环境验收。
+
+- [课程资料与教师使用说明](COURSE-PACK.md)
+- [当前版本变更说明](UPGRADE-CURRENT.md)
+- [备份与恢复](BACKUP-RESTORE.md)
+- [测试与验收](docs/TESTING.md)
+- [项目进展与后续工作](ROADMAP.md)
+- 历史记录：[V1.2](UPGRADE-V1.2.md)、[V1.3](UPGRADE-V1.3.md)、[权限检查](SECURITY-AUDIT.md)、[压测记录](LOAD-TEST.md)

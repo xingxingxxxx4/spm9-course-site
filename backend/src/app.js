@@ -2,7 +2,8 @@ import express from 'express';
 import multer from 'multer';
 import { randomBytes } from 'node:crypto';
 import { transaction } from './db.js';
-import { digest, hashPassword, matchesPassword, passwordValid, usernameValid } from './security.js';
+import { digest, hashPassword, matchesPassword, passwordValid, loginPasswordValid, usernameValid } from './security.js';
+import { field, audit } from './learning/shared.js';
 import { profileRoutes, publicUser } from './profile.js';
 import { FILE_LIMIT, mediaTypes, validateMaterial } from './materials.js';
 import { assignmentRoutes } from './learning/assignments.js';
@@ -106,7 +107,7 @@ export function createApp(db, { webRoot, production = false, origins = ['http://
   }
 
   function courseAccess(req, res, next) {
-    const course = db.prepare('SELECT id,title,description,teacher_id FROM courses WHERE id=?').get(req.params.courseId);
+    const course = db.prepare('SELECT id,title,description,teacher_id,textbook,objectives,assessment FROM courses WHERE id=?').get(req.params.courseId);
     if (!course) return next(fail(404, '课程不存在。'));
     const allowed = req.user.role === 'teacher' ? course.teacher_id === req.user.id
       : db.prepare('SELECT 1 FROM memberships WHERE course_id=? AND user_id=? AND active=1').get(course.id, req.user.id);
@@ -186,7 +187,7 @@ export function createApp(db, { webRoot, production = false, origins = ['http://
   app.post('/api/login', throttle, async (req, res) => {
     const username = text(req.body?.username).toLowerCase();
     const password = req.body?.password;
-    if (!usernameValid(username) || !passwordValid(password)) throw fail(401, '账号或密码不正确。');
+    if (!usernameValid(username) || !(production ? passwordValid(password) : loginPasswordValid(password))) throw fail(401, '账号或密码不正确。');
     const user = db.prepare('SELECT id,password_hash FROM users WHERE username=?').get(username);
     const matches = await matchesPassword(password, user?.password_hash);
     if (!user || !matches) throw fail(401, '账号或密码不正确。');
@@ -228,18 +229,30 @@ export function createApp(db, { webRoot, production = false, origins = ['http://
   const file = materials + '/:materialId';
 
   app.get(base, signedIn, courseAccess, (req, res) => {
-    const { id, title, description } = req.course;
+    const { id, title, description, textbook, objectives, assessment } = req.course;
     const rows = db.prepare(`SELECT c.id,c.title,c.description,c.content,c.position,p.completed_at IS NOT NULL AS completed
       FROM chapters c LEFT JOIN completions p ON p.chapter_id=c.id AND p.user_id=?
       WHERE c.course_id=? ORDER BY c.position,c.id`).all(req.user.id, id);
     const byChapter = new Map(rows.map((row) => [row.id, []]));
-    const files = db.prepare(`SELECT m.id,m.chapter_id,m.name,m.extension,length(m.data) AS size
+    const files = db.prepare(`SELECT m.id,m.chapter_id,m.name,m.extension,length(m.data) AS size, m.preview_data IS NOT NULL AS preview
       FROM materials m JOIN chapters c ON c.id=m.chapter_id WHERE c.course_id=? ORDER BY m.id`).all(id);
     for (const { chapter_id, ...material } of files) byChapter.get(chapter_id).push(material);
     const completed = rows.filter((row) => row.completed).length;
-    res.json({ course: { id, title, description }, progress: { completed, total: rows.length },
+    res.json({ course: { id, title, description, textbook, objectives, assessment }, progress: { completed, total: rows.length },
       chapters: rows.map((row) => ({ ...row, completed: Boolean(row.completed), materials: byChapter.get(row.id) })),
     });
+  });
+
+  app.put(base, signedIn, instructor, (req, res) => {
+    const values = [field(req.body?.title, '课程名称', 100), field(req.body?.description, '课程简介', 2000),
+      field(req.body?.textbook, '参考教材', 300, false), field(req.body?.objectives, '学习目标', 3000, false),
+      field(req.body?.assessment, '学习安排与考核说明', 3000, false)];
+    transaction(db, () => {
+      db.prepare('UPDATE courses SET title=?,description=?,textbook=?,objectives=?,assessment=? WHERE id=?')
+        .run(...values, req.course.id);
+      audit(db, req.course.id, req.user.id, 'course.update', req.course.id);
+    });
+    res.sendStatus(204);
   });
 
   app.post(chapters, signedIn, instructor, (req, res) => {
@@ -266,11 +279,16 @@ export function createApp(db, { webRoot, production = false, origins = ['http://
       .run(req.course.id, req.chapter.id, req.user.id, Date.now());
     res.sendStatus(204);
   });
+  app.delete(chapter + '/completion', signedIn, student, courseAccess, chapterAccess, (req, res) => {
+    db.prepare('DELETE FROM completions WHERE course_id=? AND chapter_id=? AND user_id=?')
+      .run(req.course.id, req.chapter.id, req.user.id);
+    res.sendStatus(204);
+  });
   app.post(materials, signedIn, instructor, chapterAccess, upload, async (req, res) => {
     const key = requestKey(req);
     const name = text(req.file?.originalname);
     if (!name || name.length > 180 || /[\u0000-\u001f\u007f]/.test(name)) throw fail(400, '请选择有效的课件文件。');
-    if (req.file.size > FILE_LIMIT) throw fail(413, '单个课件不能超过 10 MB。');
+    if (req.file.size > FILE_LIMIT) throw fail(413, '单个课件不能超过 50 MB。');
     const extension = await validateMaterial(name, req.file.buffer);
     if (!extension) throw fail(415, '文件内容与格式不匹配。支持 PDF、PPT、PPTX、DOC、DOCX。');
     const result = db.prepare(`INSERT INTO materials(chapter_id,name,extension,data,request_key)
@@ -280,15 +298,16 @@ export function createApp(db, { webRoot, production = false, origins = ['http://
     res.status(result ? 201 : 200).json(row);
   });
   app.get(file, signedIn, courseAccess, chapterAccess, (req, res) => {
-    const material = db.prepare('SELECT name,extension,data FROM materials WHERE id=? AND chapter_id=?')
+    const material = db.prepare('SELECT name,extension,data,preview_data FROM materials WHERE id=? AND chapter_id=?')
       .get(req.params.materialId, req.chapter.id);
     if (!material) throw fail(404, '课件不存在或已被移除。');
     const preview = req.query.preview === '1';
-    if (preview && material.extension !== 'pdf') throw fail(415, '仅 PDF 支持在线预览。');
+    if (preview && material.extension !== 'pdf' && !material.preview_data) throw fail(415, '该课件尚未生成预览，请下载查看。');
     res.set('Content-Security-Policy', "sandbox; default-src 'none'");
     if (preview) res.set('Content-Disposition', 'inline');
     else res.attachment(material.name);
-    res.type(mediaTypes[material.extension]).send(Buffer.from(material.data));
+    res.type(preview ? 'application/pdf' : mediaTypes[material.extension])
+      .send(Buffer.from(preview && material.preview_data ? material.preview_data : material.data));
   });
   app.delete(file, signedIn, instructor, chapterAccess, (req, res) => {
     db.prepare('DELETE FROM materials WHERE id=? AND chapter_id=?').run(req.params.materialId, req.chapter.id);
@@ -306,7 +325,7 @@ export function createApp(db, { webRoot, production = false, origins = ['http://
   if (webRoot) app.use(express.static(webRoot));
   app.use((error, req, res, next) => {
     if (res.headersSent) return next(error);
-    if (error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ message: '单个课件不能超过 10 MB。' });
+    if (error.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ message: '单个课件不能超过 50 MB。' });
     if (error instanceof multer.MulterError) return res.status(400).json({ message: '每次只能上传一个课件。' });
     if (error.status >= 400 && error.status < 500) {
       const message = error.type ? '请求格式无效或内容过大。' : error.message;

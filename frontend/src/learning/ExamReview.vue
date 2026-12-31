@@ -56,14 +56,14 @@ function beginGrade() {
     </article>
     <div v-if="editing" class="module-card button-row">
       <button class="primary" :disabled="busy">保存批阅</button>
-      <button type="button" class="outline" :disabled="busy" @click="editing = false">取消批阅</button>
+      <button type="button" class="text-button" :disabled="busy" @click="editing = false">取消批阅</button>
     </div>
   </form>
 </template>
 
 <style scoped>
 .exam-review, .mark-area { display: grid; gap: 10px; min-width: 0; }
-.exam-result { color: var(--teal); font-weight: 700; }
+.exam-result { color: var(--blue); font-weight: 600; font-size: 22px; }
 .grade-start { justify-self: start; }
 .mark-area { padding-top: 9px; border-top: 1px solid var(--line); }
 .mark-area input { max-width: 9rem; }

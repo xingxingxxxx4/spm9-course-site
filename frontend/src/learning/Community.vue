@@ -1,4 +1,5 @@
 <script setup>
+import RefreshButton from './RefreshButton.vue';
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { formatTime, useLearning } from './useLearning.js';
 import Feedback from './Feedback.vue';
@@ -8,6 +9,7 @@ const emit = defineEmits(['expired']);
 const { pending, busy, error, notice, request, run, commit } = useLearning(props, emit);
 const forum = computed(() => props.section === 'posts');
 const rows = ref(null);
+const creating = ref(false);
 const next = ref(null);
 const opened = ref(null);
 const comments = ref([]);
@@ -57,6 +59,7 @@ function publish() {
     await commit('/' + props.section, { ...draft });
     Object.assign(draft, { title: '', body: '' });
     await load();
+    creating.value = false;
   }, forum.value ? '帖子已发布。' : '公告已发布。');
 }
 
@@ -137,17 +140,20 @@ function remove(item, entry = null) {
 <template>
   <section class="module">
     <header class="section-heading"><h2>{{ forum ? '课程讨论' : '课程公告' }}</h2>
-      <button class="outline" :disabled="busy" @click="run('load', load)">刷新列表</button>
+      <div class="button-row page-actions">
+        <button v-if="forum || teacher" class="primary" :disabled="busy" :aria-expanded="creating" aria-controls="community-create" @click="creating = !creating">{{ forum ? '发起讨论' : '发布公告' }}</button>
+        <RefreshButton :disabled="busy" @click="run('load', load)" label="刷新列表" />
+      </div>
     </header>
     <Feedback v-bind="{ pending, error, notice }" />
-    <details v-if="forum || teacher" class="module-card">
-      <summary>{{ forum ? '发起讨论' : '发布公告' }}</summary>
+    <section v-if="(forum || teacher) && creating" id="community-create" class="module-card create-panel">
+      <header class="create-panel-heading"><h3>{{ forum ? '发起讨论' : '发布公告' }}</h3><button class="icon-close" :disabled="busy" :aria-label="forum ? '关闭讨论表单' : '关闭公告表单'" title="关闭" @click="creating = false">×</button></header>
       <form class="module-form" @submit.prevent="publish">
         <label>标题<input v-model.trim="draft.title" required maxlength="100"></label>
         <label>正文<textarea v-model.trim="draft.body" required rows="4" maxlength="3000"></textarea></label>
         <button class="primary" :disabled="busy">{{ forum ? '发布帖子' : '发布公告' }}</button>
       </form>
-    </details>
+    </section>
     <p v-if="rows && !rows.length" class="empty">{{ forum ? '暂无讨论' : '暂无公告' }}</p>
     <article v-for="item in rows" :key="item.id" class="module-card module-copy">
       <h3>{{ item.title }}</h3>
@@ -159,7 +165,7 @@ function remove(item, entry = null) {
         <label>公告正文<textarea v-model.trim="editor.body" required rows="4" maxlength="3000"></textarea></label>
         <div class="button-row">
           <button class="primary" :disabled="busy">保存公告</button>
-          <button class="outline" type="button" :disabled="busy" @click="editor = null">取消编辑</button>
+          <button class="text-button" type="button" :disabled="busy" @click="editor = null">取消编辑</button>
         </div>
       </form>
       <p v-else class="preserve">{{ item.body }}</p>
@@ -190,7 +196,7 @@ function remove(item, entry = null) {
               <p>确定删除这条评论？</p>
               <div class="button-row">
                 <button class="danger" :disabled="busy" @click="remove(item, entry)">确认删除评论</button>
-                <button class="outline" :disabled="busy" @click="deleting = null">取消</button>
+                <button class="text-button" :disabled="busy" @click="deleting = null">取消</button>
               </div>
             </div>
           </div>
@@ -200,7 +206,7 @@ function remove(item, entry = null) {
             <textarea id="comment-composer" v-model.trim="message" rows="2" maxlength="1500" required></textarea>
             <div class="button-row">
               <button class="primary" :disabled="busy">{{ reply ? '提交回复' : '提交评论' }}</button>
-              <button v-if="reply" class="outline" type="button" :disabled="busy" @click="reply = null">取消回复</button>
+              <button v-if="reply" class="text-button" type="button" :disabled="busy" @click="reply = null">取消回复</button>
             </div>
           </form>
         </div>
@@ -209,7 +215,7 @@ function remove(item, entry = null) {
         <p>{{ forum ? '删除帖子会一并移除帖子下的评论和点赞。' : '确定删除这条公告？' }}</p>
         <div class="button-row">
           <button class="danger" :disabled="busy" @click="remove(item)">确认删除{{ forum ? '帖子' : '公告' }}</button>
-          <button class="outline" :disabled="busy" @click="deleting = null">取消</button>
+          <button class="text-button" :disabled="busy" @click="deleting = null">取消</button>
         </div>
       </div>
     </article>

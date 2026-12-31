@@ -1,4 +1,5 @@
 <script setup>
+import RefreshButton from './RefreshButton.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { formatTime, useLearning } from './useLearning.js';
 import Feedback from './Feedback.vue';
@@ -7,9 +8,18 @@ const props = defineProps({ courseId: Number, teacher: Boolean, entry: Number })
 const emit = defineEmits(['expired']);
 const { pending, busy, error, notice, request, run, commit, attachmentUrl } = useLearning(props, emit);
 const rows = ref(null);
+const creating = ref(false);
 const detail = ref(null);
+const gradingFilter = ref('all');
+const filteredSubmissions = computed(() => (detail.value?.submissions ?? []).filter((item) =>
+  gradingFilter.value === 'all' || (gradingFilter.value === 'graded' ? item.graded_at != null : item.graded_at == null)));
 const create = reactive({ title: '', instructions: '', deadline: '', max_score: 100, grades_open: true });
 const draft = ref('');
+const editingSubmission = ref(false);
+const instructionSections = computed(() => (detail.value?.assignment.instructions ?? '').split(/\n\s*\n/).map((block) => {
+  const lines = block.trim().split('\n');
+  return lines.length > 1 ? { title: lines.shift(), body: lines.join('\n') } : { title: '', body: lines[0] };
+}));
 const form = ref(null);
 const returns = reactive({});
 const localTime = (value) => new Date(value - new Date(value).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
@@ -54,6 +64,8 @@ async function read(id) {
   const result = await request('/assignments/' + id);
   syncClock(result.server_now);
   detail.value = result;
+  editingSubmission.value = false;
+  if (!detail.value.submissions.length) gradingFilter.value = 'all';
   form.value = null;
   draft.value = mySubmission.value?.body ?? '';
   for (const { id: submission, score, feedback, submitted_at } of detail.value.submissions) {
@@ -67,6 +79,7 @@ function publish(state = 'published') {
     await commit('/assignments', { ...create, deadline, state });
     Object.assign(create, { title: '', instructions: '', deadline: '', max_score: 100, grades_open: true });
     await load();
+    creating.value = false;
   }, state === 'draft' ? '作业草稿已保存。' : '作业已发布。');
 }
 
@@ -120,20 +133,22 @@ function grade(submission) {
 </script>
 
 <template>
-  <section class="module">
-    <header class="section-heading"><h2>作业</h2>
-      <div v-if="detail" class="button-row">
+  <section class="module assignments-module">
+    <header class="section-heading page-toolbar"><div class="page-title-group"><button v-if="detail" class="text-button page-back" aria-label="返回作业列表" :disabled="busy" @click="detail = null"><span aria-hidden="true">←</span>返回作业列表</button><h2>作业</h2></div>
+      <div v-if="detail" class="button-row page-actions">
         <a v-if="teacher && detail.assignment.state !== 'draft'" class="outline"
           :href="'/api/courses/' + courseId + '/learning/grades/assignments.csv?id=' + detail.assignment.id">导出本作业成绩</a>
-        <button v-if="teacher" class="outline" :disabled="busy" @click="run('load', () => read(detail.assignment.id))">刷新作业</button>
-        <button class="outline" :disabled="busy" @click="detail = null">返回作业列表</button>
+        <RefreshButton v-if="teacher" :disabled="busy" @click="run('load', () => read(detail.assignment.id))" label="刷新作业" />
       </div>
-      <button v-else class="outline" :disabled="busy" @click="run('load', load)">刷新列表</button>
+      <div v-else class="button-row page-actions">
+        <button v-if="teacher" class="primary" :disabled="busy" :aria-expanded="creating" aria-controls="assignment-create" @click="creating = !creating">发布作业</button>
+        <RefreshButton :disabled="busy" @click="run('load', load)" label="刷新列表" />
+      </div>
     </header>
     <Feedback v-bind="{ pending, error, notice }" />
     <template v-if="!detail">
-      <details v-if="teacher" class="module-card">
-        <summary>发布作业</summary>
+      <section v-if="teacher && creating" id="assignment-create" class="module-card create-panel">
+        <header class="create-panel-heading"><h3>发布作业</h3><button class="icon-close" :disabled="busy" aria-label="关闭作业表单" title="关闭" @click="creating = false">×</button></header>
         <form class="module-form" @submit.prevent="publish($event.submitter?.value || 'published')">
           <label>作业标题<input v-model.trim="create.title" required maxlength="100"></label>
           <label>作业要求<textarea v-model.trim="create.instructions" rows="3" required maxlength="3000"></textarea></label>
@@ -147,7 +162,7 @@ function grade(submission) {
             <button class="outline" value="draft" :disabled="busy">保存为草稿</button>
           </div>
         </form>
-      </details>
+      </section>
       <p v-if="rows && !rows.length" class="empty">暂无作业</p>
       <ul v-else-if="rows" class="module-list">
         <li v-for="item in rows" :key="item.id" class="module-row">
@@ -163,9 +178,9 @@ function grade(submission) {
       </ul>
     </template>
     <template v-else>
-      <article class="module-card module-copy">
+      <article class="module-card module-copy assignment-brief">
         <h3>{{ detail.assignment.title }}</h3><p class="muted">截止于 {{ formatTime(detail.assignment.deadline) }} · 满分 {{ detail.assignment.max_score }}</p>
-        <p class="preserve">{{ detail.assignment.instructions }}</p>
+        <section v-for="(block,index) in instructionSections" :key="index" class="instruction-section"><h4 v-if="block.title">{{ block.title }}</h4><p class="preserve">{{ block.body }}</p></section>
         <p v-if="detail.assignment.supplement" class="preserve">补充说明 {{ detail.assignment.supplement }}</p>
       </article>
       <template v-if="teacher">
@@ -185,14 +200,18 @@ function grade(submission) {
             <label class="choice-inline"><input v-model="form.grades_open" type="checkbox">公布成绩与教师反馈</label>
             <div class="button-row">
               <button class="primary" :disabled="busy">保存作业设置</button>
-              <button class="outline" type="button" :disabled="busy" @click="form = null">关闭编辑</button>
+              <button class="icon-close" type="button" aria-label="关闭编辑" title="关闭编辑" :disabled="busy" @click="form = null">×</button>
             </div>
           </form>
         </article>
         <h3>学生提交</h3>
+        <div class="button-row grading-tabs" role="group" aria-label="按批改状态筛选">
+          <button v-for="[value,label,count] in [['all','全部',detail.submissions.length],['pending','未批改',detail.submissions.filter((item)=>item.graded_at == null).length],['graded','已批改',detail.submissions.filter((item)=>item.graded_at != null).length]]"
+            :key="value" :class="gradingFilter === value ? 'primary' : 'outline'" :aria-pressed="gradingFilter === value" @click="gradingFilter = value">{{ label }}（{{ count }}）</button>
+        </div>
         <p class="muted">已提交 {{ detail.stats.submitted }} 人 · 未提交 {{ detail.stats.missing }} 人 · 已批改 {{ detail.stats.graded }} 人</p>
-        <p v-if="!detail.submissions.length" class="empty">暂无提交</p>
-        <article v-for="item in detail.submissions" :key="item.id" class="module-card module-copy">
+        <p v-if="!filteredSubmissions.length" class="empty">{{ detail.submissions.length ? '此分类暂无提交' : '暂无提交' }}</p>
+        <article v-for="item in filteredSubmissions" :key="item.id" class="module-card module-copy submission-card">
           <h4>{{ item.name }}（{{ item.username }}）</h4>
           <p class="muted">{{ formatTime(item.submitted_at) }} · {{ item.graded_at ? '已批改' : '待批改' }}</p>
           <p v-if="item.body" class="preserve">{{ item.body }}</p>
@@ -214,17 +233,18 @@ function grade(submission) {
           <h4>{{ mySubmission.graded_at ? '教师反馈' : '我的提交' }}</h4>
           <p v-if="mySubmission.graded_at">得分 {{ mySubmission.score }} / {{ detail.assignment.max_score }}</p>
           <p v-if="mySubmission.feedback" class="preserve">{{ mySubmission.feedback }}</p>
-          <p v-if="mySubmission.body" class="preserve">{{ mySubmission.body }}</p>
-          <a v-if="mySubmission.filename" class="attachment"
-            :href="attachmentUrl(detail.assignment.id, mySubmission.id)" download>{{ mySubmission.filename }}</a>
+          <details class="submitted-content"><summary>查看已提交内容</summary><p v-if="mySubmission.body" class="preserve">{{ mySubmission.body }}</p>
+            <a v-if="mySubmission.filename" class="attachment" :href="attachmentUrl(detail.assignment.id, mySubmission.id)" download>{{ mySubmission.filename }}</a></details>
+          <button v-if="canSubmit && !editingSubmission" class="outline" @click="editingSubmission = true">修改提交</button>
         </article>
         <p v-if="mySubmission?.return_until">退回修改期限 {{ formatTime(mySubmission.return_until) }}</p>
         <p v-if="!canSubmit" class="empty">{{ mySubmission?.graded_at ? '已批改，提交已锁定。' : mySubmission?.submission_locked ? '提交已锁定。' : '已到截止时间，提交已关闭。' }}</p>
-        <form v-else class="module-card module-form" @submit.prevent="submit">
+        <form v-else-if="!mySubmission || editingSubmission" class="module-card module-form" @submit.prevent="submit">
           <label>提交内容<textarea v-model.trim="draft" maxlength="3500" rows="4"></textarea></label>
           <label>附件（可选，最大 10 MB）<input ref="fileInput" type="file" accept=".pdf,.doc,.docx,.txt"></label>
           <p class="muted">填写文字或上传附件。支持 PDF、DOC、DOCX、TXT。重新提交时可上传新文件替换附件。</p>
           <button class="primary" :disabled="busy">{{ mySubmission ? '更新提交' : '提交作业' }}</button>
+          <button v-if="mySubmission" type="button" class="text-button" :disabled="busy" @click="editingSubmission = false">取消修改</button>
         </form>
       </template>
     </template>

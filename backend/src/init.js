@@ -18,7 +18,7 @@ export async function seed(db, config = {}) {
     if (db.prepare('SELECT id FROM courses WHERE id = 1').get()) return false;
     const teacher = db.prepare("INSERT INTO users(username,name,password_hash,role) VALUES (?, ?, ?, 'teacher')")
       .run(username, '课程教师', passwordHash).lastInsertRowid;
-    db.prepare('INSERT INTO courses VALUES (1, ?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO courses(id,title,description,teacher_id,invite_hash) VALUES (1, ?, ?, ?, ?)').run(
       '项目过程管理', '从启动、规划到跟踪与收尾，掌握软件项目的过程管理方法。', teacher, digest(invite),
     );
     if (config.production) return true;

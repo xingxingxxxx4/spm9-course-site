@@ -1,5 +1,7 @@
 # SPM-9 V1.3 工程加固
 
+> 历史阶段记录：以下环境、数据结构、测试数量和界面描述仅对应当时版本。当前行为见 [README](README.md)、[当前变更](UPGRADE-CURRENT.md) 和 [测试说明](docs/TESTING.md)。
+
 ## 本轮变更
 
 | 项目 | 实际交付 |
